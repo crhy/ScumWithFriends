@@ -14,7 +14,9 @@ void main() {
     final view = host.viewForSeat(0);
     expect(view.seats, hasLength(4));
     expect(view.seats.where((seat) => seat.isCat), hasLength(3));
-    expect(view.handCounts.reduce((a, b) => a + b), 52);
+    expect(view.handCounts, hasLength(4));
+    expect(view.handCounts, everyElement(inInclusiveRange(0, 13)));
+    expect(view.handCounts[0], 13);
     expect(
       view.hand.isEmpty ? 0 : view.hand.split(' ').length,
       view.handCounts[0],
