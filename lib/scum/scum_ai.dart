@@ -1,7 +1,7 @@
 import 'dart:math';
 
-import 'package:cards_with_cats/cards/card.dart';
-import 'package:cards_with_cats/scum/scum.dart';
+import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/scum/scum.dart';
 
 /// Everything the AI needs to choose a play. All fields are snapshots; the AI
 /// never mutates round state.

@@ -2,8 +2,8 @@ import "dart:convert";
 import "dart:math";
 
 import "package:flutter_test/flutter_test.dart";
-import "package:cards_with_cats/cards/card.dart";
-import "package:cards_with_cats/bridge/bridge.dart";
+import "package:scum_with_friends/cards/card.dart";
+import "package:scum_with_friends/bridge/bridge.dart";
 
 const cb = ContractBid.fromString;
 
@@ -23,7 +23,10 @@ void main() {
     // Complete scoring table: https://web2.acbl.org/documentLibrary/play/InstantScorer.pdf
     test("2H nonvul", () {
       final contract = Contract(
-          declarer: 0, bid: ContractBid(2, Suit.hearts), isVulnerable: false);
+        declarer: 0,
+        bid: ContractBid(2, Suit.hearts),
+        isVulnerable: false,
+      );
 
       expect(contract.scoreForTricksTaken(8), 110);
       expect(contract.scoreForTricksTaken(9), 140);
@@ -37,7 +40,10 @@ void main() {
 
     test("4C vul", () {
       final contract = Contract(
-          declarer: 0, bid: ContractBid(4, Suit.clubs), isVulnerable: true);
+        declarer: 0,
+        bid: ContractBid(4, Suit.clubs),
+        isVulnerable: true,
+      );
 
       expect(contract.scoreForTricksTaken(10), 130);
       expect(contract.scoreForTricksTaken(11), 150);
@@ -50,8 +56,11 @@ void main() {
     });
 
     test("1NT nonval", () {
-      final contract =
-          Contract(declarer: 0, bid: ContractBid(1, null), isVulnerable: false);
+      final contract = Contract(
+        declarer: 0,
+        bid: ContractBid(1, null),
+        isVulnerable: false,
+      );
 
       expect(contract.scoreForTricksTaken(7), 90);
       expect(contract.scoreForTricksTaken(8), 120);
@@ -65,7 +74,10 @@ void main() {
 
     test("4S vul", () {
       final contract = Contract(
-          declarer: 0, bid: ContractBid(4, Suit.spades), isVulnerable: true);
+        declarer: 0,
+        bid: ContractBid(4, Suit.spades),
+        isVulnerable: true,
+      );
 
       expect(contract.scoreForTricksTaken(10), 620);
       expect(contract.scoreForTricksTaken(11), 650);
@@ -76,7 +88,10 @@ void main() {
 
     test("5D nonvul", () {
       final contract = Contract(
-          declarer: 0, bid: ContractBid(5, Suit.diamonds), isVulnerable: false);
+        declarer: 0,
+        bid: ContractBid(5, Suit.diamonds),
+        isVulnerable: false,
+      );
 
       expect(contract.scoreForTricksTaken(11), 400);
       expect(contract.scoreForTricksTaken(12), 420);
@@ -86,8 +101,11 @@ void main() {
     });
 
     test("3NT vul", () {
-      final contract =
-          Contract(declarer: 0, bid: ContractBid(3, null), isVulnerable: true);
+      final contract = Contract(
+        declarer: 0,
+        bid: ContractBid(3, null),
+        isVulnerable: true,
+      );
 
       expect(contract.scoreForTricksTaken(9), 600);
       expect(contract.scoreForTricksTaken(10), 630);
@@ -99,7 +117,10 @@ void main() {
 
     test("6S nonvul", () {
       final contract = Contract(
-          declarer: 0, bid: ContractBid(6, Suit.spades), isVulnerable: false);
+        declarer: 0,
+        bid: ContractBid(6, Suit.spades),
+        isVulnerable: false,
+      );
 
       expect(contract.scoreForTricksTaken(12), 980);
       expect(contract.scoreForTricksTaken(13), 1010);
@@ -110,7 +131,10 @@ void main() {
 
     test("7d vul", () {
       final contract = Contract(
-          declarer: 0, bid: ContractBid(7, Suit.diamonds), isVulnerable: true);
+        declarer: 0,
+        bid: ContractBid(7, Suit.diamonds),
+        isVulnerable: true,
+      );
 
       expect(contract.scoreForTricksTaken(13), 2140);
 
@@ -120,10 +144,11 @@ void main() {
 
     test("1h doubled nonvul", () {
       final contract = Contract(
-          declarer: 0,
-          bid: ContractBid(1, Suit.hearts),
-          isVulnerable: false,
-          doubled: DoubledType.doubled);
+        declarer: 0,
+        bid: ContractBid(1, Suit.hearts),
+        isVulnerable: false,
+        doubled: DoubledType.doubled,
+      );
 
       expect(contract.scoreForTricksTaken(7), 160);
       expect(contract.scoreForTricksTaken(8), 260);
@@ -137,10 +162,11 @@ void main() {
 
     test("2c doubled vul", () {
       final contract = Contract(
-          declarer: 0,
-          bid: ContractBid(2, Suit.clubs),
-          isVulnerable: true,
-          doubled: DoubledType.doubled);
+        declarer: 0,
+        bid: ContractBid(2, Suit.clubs),
+        isVulnerable: true,
+        doubled: DoubledType.doubled,
+      );
 
       expect(contract.scoreForTricksTaken(8), 180);
       expect(contract.scoreForTricksTaken(9), 380);
@@ -154,10 +180,11 @@ void main() {
 
     test("2c doubled vul", () {
       final contract = Contract(
-          declarer: 0,
-          bid: ContractBid(2, Suit.clubs),
-          isVulnerable: true,
-          doubled: DoubledType.doubled);
+        declarer: 0,
+        bid: ContractBid(2, Suit.clubs),
+        isVulnerable: true,
+        doubled: DoubledType.doubled,
+      );
 
       expect(contract.scoreForTricksTaken(8), 180);
       expect(contract.scoreForTricksTaken(9), 380);
@@ -171,10 +198,11 @@ void main() {
 
     test("2s doubled vul", () {
       final contract = Contract(
-          declarer: 0,
-          bid: ContractBid(2, Suit.spades),
-          isVulnerable: true,
-          doubled: DoubledType.doubled);
+        declarer: 0,
+        bid: ContractBid(2, Suit.spades),
+        isVulnerable: true,
+        doubled: DoubledType.doubled,
+      );
 
       expect(contract.scoreForTricksTaken(8), 670);
       expect(contract.scoreForTricksTaken(9), 870);
@@ -188,10 +216,11 @@ void main() {
 
     test("6c doubled nonval", () {
       final contract = Contract(
-          declarer: 0,
-          bid: ContractBid(6, Suit.clubs),
-          isVulnerable: false,
-          doubled: DoubledType.doubled);
+        declarer: 0,
+        bid: ContractBid(6, Suit.clubs),
+        isVulnerable: false,
+        doubled: DoubledType.doubled,
+      );
 
       expect(contract.scoreForTricksTaken(12), 1090);
       expect(contract.scoreForTricksTaken(13), 1190);
@@ -204,10 +233,11 @@ void main() {
 
     test("1c redoubled nonval", () {
       final contract = Contract(
-          declarer: 0,
-          bid: ContractBid(1, Suit.clubs),
-          isVulnerable: false,
-          doubled: DoubledType.redoubled);
+        declarer: 0,
+        bid: ContractBid(1, Suit.clubs),
+        isVulnerable: false,
+        doubled: DoubledType.redoubled,
+      );
 
       expect(contract.scoreForTricksTaken(7), 230);
       expect(contract.scoreForTricksTaken(8), 430);
@@ -221,10 +251,11 @@ void main() {
 
     test("1nt redoubled vul", () {
       final contract = Contract(
-          declarer: 0,
-          bid: ContractBid(1, null),
-          isVulnerable: true,
-          doubled: DoubledType.redoubled);
+        declarer: 0,
+        bid: ContractBid(1, null),
+        isVulnerable: true,
+        doubled: DoubledType.redoubled,
+      );
 
       expect(contract.scoreForTricksTaken(7), 760);
       expect(contract.scoreForTricksTaken(8), 1160);
@@ -238,10 +269,11 @@ void main() {
 
     test("7nt redoubled vul", () {
       final contract = Contract(
-          declarer: 0,
-          bid: ContractBid(7, null),
-          isVulnerable: true,
-          doubled: DoubledType.redoubled);
+        declarer: 0,
+        bid: ContractBid(7, null),
+        isVulnerable: true,
+        doubled: DoubledType.redoubled,
+      );
 
       expect(contract.scoreForTricksTaken(13), 2980);
 

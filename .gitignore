@@ -50,3 +50,6 @@ app.*.map.json
 /flatpak/prebuilt/
 /*.flatpak
 /*.apk
+
+# Scum With Friends server secrets
+server/.env

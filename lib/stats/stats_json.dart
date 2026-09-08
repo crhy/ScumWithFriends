@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:path/path.dart' as Path;
 
-import 'package:cards_with_cats/hearts/hearts_stats.dart';
-import 'package:cards_with_cats/spades/spades_stats.dart';
-import 'package:cards_with_cats/stats/stats_store.dart';
+import 'package:scum_with_friends/hearts/hearts_stats.dart';
+import 'package:scum_with_friends/spades/spades_stats.dart';
+import 'package:scum_with_friends/stats/stats_store.dart';
 
 import '../ohhell/ohhell_stats.dart';
 

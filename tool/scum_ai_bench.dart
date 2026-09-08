@@ -10,8 +10,8 @@
 // Used to justify the change for issue #12.
 import 'dart:math';
 
-import 'package:cards_with_cats/scum/scum.dart';
-import 'package:cards_with_cats/scum/scum_ai.dart';
+import 'package:scum_with_friends/scum/scum.dart';
+import 'package:scum_with_friends/scum/scum_ai.dart';
 
 class Tally {
   int rounds = 0;

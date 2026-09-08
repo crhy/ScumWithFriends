@@ -1,1 +1,1 @@
-Initial release.
+Initial Scum With Friends fork: local cats, private online rooms, and encrypted voice chat.

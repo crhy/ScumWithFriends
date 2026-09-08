@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:cards_with_cats/cards/card.dart';
-import 'package:cards_with_cats/common_ui.dart';
-import 'package:cards_with_cats/scum/scum.dart';
-import 'package:cards_with_cats/scum/scum_ai.dart';
-import 'package:cards_with_cats/soundeffects.dart';
+import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/common_ui.dart';
+import 'package:scum_with_friends/scum/scum.dart';
+import 'package:scum_with_friends/scum/scum_ai.dart';
+import 'package:scum_with_friends/soundeffects.dart';
 import 'package:flutter/material.dart';
 
 const dialogBackgroundColor = Color(0xF5F4F1E9);

@@ -28,5 +28,7 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Scum With Friends uses the microphone for encrypted voice chat with people in your game.</string>
 </dict>
 </plist>

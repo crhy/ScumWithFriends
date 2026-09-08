@@ -1,10 +1,10 @@
 import 'dart:math';
 
-import 'package:cards_with_cats/cards/card.dart';
-import 'package:cards_with_cats/cards/rollout.dart';
-import 'package:cards_with_cats/cards/trick.dart';
-import 'package:cards_with_cats/hearts/hearts.dart';
-import 'package:cards_with_cats/hearts/hearts.dart' as hearts;
+import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/cards/rollout.dart';
+import 'package:scum_with_friends/cards/trick.dart';
+import 'package:scum_with_friends/hearts/hearts.dart';
+import 'package:scum_with_friends/hearts/hearts.dart' as hearts;
 
 const debugOutput = false;
 

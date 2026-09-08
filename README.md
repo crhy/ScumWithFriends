@@ -1,73 +1,125 @@
-# Cards With Cats
+# Scum With Friends
 
-Four classic card games, one table, and three surprisingly strategic cats.
-Play **Hearts**, **Spades**, **Oh Hell**, or **Scum** on Android and Linux.
+**Scum With Friends** is a standalone Flutter card game for 1-4 people. Friends can play together online with low-latency encrypted WebRTC voice chat; any empty seats are filled by the cats from Cards With Cats.
 
-**[crhy.github.io/CardsWithCats](https://crhy.github.io/CardsWithCats/)**
+This repository is forked from [crhy/CardsWithCats](https://github.com/crhy/CardsWithCats) and keeps its proven Scum rules engine, card art, cat art, sound effects, responsive table UI, and AI while replacing the four-game launcher with a Scum-first online experience.
 
-![Cards With Cats main menu](screenshots/cards-with-cats-menu.png)
+## Product goals
 
-![A Scum match in Cards With Cats](screenshots/cards-with-cats-scum.png)
+- One tap to play locally with three cats.
+- Host a private room and share a short room code with friends.
+- Join from Android, Linux, macOS, Windows, and eventually iOS.
+- 1-4 humans; cats automatically occupy every unfilled seat.
+- Real-time open-mic voice with mute controls over encrypted WebRTC media.
+- No account required for the initial release.
+- No match state, card hands, or audio stored by the rendezvous server.
+- Continue playing if a guest leaves: that seat is taken over by a cat.
+- Keep the existing Scum rules and AI as the single rules implementation.
 
-## Game modes
+## Architecture at a glance
 
-- **Hearts** — avoid point cards, or risk shooting the moon.
-- **Spades** — bid with a partner, manage bags, and make your contract.
-- **Oh Hell** — predict your tricks as the hand size and trump suit change.
-- **Scum** — shed singles or matching sets, climb the table ranks, and trade
-  cards between rounds.
-
-Matches are saved automatically. Optional rule variants, card highlighting,
-sound controls, and statistics are available from the menu. The interface is
-responsive from phone screens to desktop Flatpak windows.
-
-## Install
-
-Download the latest files from the
-[Cards With Cats releases](https://github.com/crhy/CardsWithCats/releases).
-
-### Linux
-
-```sh
-flatpak install --user ./CardsWithCats.flatpak
-flatpak run io.github.crhy.CardsWithCats
+```text
+                    wss://signal.example.com
+                    +------------------------+
+                    | rendezvous / signaling |
+                    | ephemeral rooms only   |
+                    +-----------+------------+
+                                |
+                    SDP / ICE / TURN creds
+                                |
+       +------------------------+------------------------+
+       |                        |                        |
+   +---v----+               +---v----+               +---v----+
+   | Host   |<==== WebRTC ===>| Guest |<==== WebRTC ===>| Guest |
+   | seat 0 |   audio + data  | seat1 |   audio only    | seat2 |
+   +---+----+               +--------+               +--------+
+       |\
+       | \ WebRTC audio mesh to every human
+       |  \
+       |   +-------------------------------+
+       |
+       +-- authoritative ScumMatch + cat AI
+           filtered per-seat views over reliable
+           WebRTC data channels
 ```
 
-The Linux build is also available through Spaced Bazaar.
+The **host device is authoritative for gameplay**. It owns the canonical `ScumMatch`, validates every command with the existing Dart rules engine, runs cat turns, and sends each human only the state they are allowed to see. The signaling service never needs a player's hand.
 
-### Android
+Voice is an audio-only WebRTC mesh. With at most four humans, each device has at most three peer connections. WebRTC uses DTLS-SRTP for encrypted media; a TURN server relays encrypted packets when direct peer-to-peer connectivity is impossible. See [docs/SECURITY.md](docs/SECURITY.md) for the exact trust model and the planned application-layer E2EE hardening.
 
-Install `app-std-release.apk` from the release. Android may ask you to allow
-installs from the browser or file manager you used to open it.
+## Repository layout
 
-## Build from source
+```text
+lib/
+  cards/                  Existing playing-card model
+  scum/                   Existing Scum rules + cat AI
+  scum_ui.dart            Existing local Scum table
+  online/
+    signaling_client.dart WebSocket rendezvous protocol
+    peer_mesh.dart        WebRTC audio/data mesh
+    scum_network.dart     Host-authoritative game protocol
+    online_lobby.dart     Host/join lobby and online table
+server/
+  bin/server.dart         Ephemeral Dart signaling service
+  Dockerfile
+  docker-compose.yml      Signaling + coturn
+  coturn/turnserver.conf
+  test/
+docs/
+  ARCHITECTURE.md
+  PROTOCOL.md
+  SECURITY.md
+  ROADMAP.md
+  DEPLOYMENT.md
+```
 
-[Flutter](https://flutter.dev) is required. Run tests with:
+## Development
+
+Requirements:
+
+- Current stable Flutter/Dart
+- Android Studio/SDK for Android builds
+- Docker + Docker Compose to run the rendezvous/TURN service locally
+
+Client:
 
 ```sh
+flutter pub get
+flutter analyze
 flutter test
+flutter run
 ```
 
-On Linux, the included script builds against the Freedesktop 25.08 SDK and
-produces `build/CardsWithCats.flatpak`:
+Signaling server:
 
 ```sh
-./scripts/build-flatpak.sh
+cd server
+dart pub get
+dart analyze
+dart run bin/server.dart
 ```
 
-Set `FLUTTER_SDK` if Flutter is not installed at `~/development/flutter`.
-See [CHANGELOG.md](CHANGELOG.md) for release history.
+Local server defaults to `ws://127.0.0.1:8080/ws`. Override the client URL at build/run time:
 
-## Credits
+```sh
+flutter run --dart-define=SCUM_SIGNAL_URL=ws://192.168.1.10:8080/ws
+```
 
-Scum, and the 0.x releases, by [rhY](https://github.com/crhy). Cards With Cats is based on the
-original project by [Brian Nenninger](https://github.com/dozingcat/CardsWithCats).
+Production uses TLS:
 
-- Cats by [AnnaliseArt](https://pixabay.com/illustrations/cats-hanging-cats-kitty-cat-paw-3611310/)
-- Cat emojis from [Noto Emoji](https://github.com/googlefonts/noto-emoji/)
-- Thought bubble by [OpenClipart-Vectors](https://pixabay.com/vectors/balloon-bubble-speech-thought-150981/)
-- Playing cards by Chris Aguilar, licensed under the LGPL 3.0, from
-  [Total Nonsense](https://totalnonsense.com/open-source-vector-playing-cards/)
+```sh
+flutter build appbundle \
+  --dart-define=SCUM_SIGNAL_URL=wss://signal.example.com/ws
+```
 
-Scum rules were adapted from Bruce Gourley's party rules. The project is
-licensed under the BSD 3-Clause License.
+## Server deployment
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The recommended first deployment is a small public VPS running the Dart signaling container and coturn. HTTPS/WSS can sit behind Caddy, nginx, or a Cloudflare Tunnel; TURN needs direct public UDP/TCP ports.
+
+## Privacy
+
+The initial architecture intentionally has no user database, no call recording, and no server-side game state. Rooms are short-lived in memory. The server necessarily sees connection metadata used to introduce peers. Full details are in [docs/SECURITY.md](docs/SECURITY.md). After GitHub Pages is enabled, the store privacy-policy URL is `https://crhy.github.io/ScumWithFriends/privacy.html`.
+
+## License and credits
+
+Scum With Friends preserves the current upstream **GNU GPL v3** `LICENSE` and the original asset attributions from Cards With Cats. The upstream README currently describes the license as BSD 3-Clause, but the actual repository `LICENSE` file is GPLv3; this fork follows the license file. Keep `LICENSE`, source availability, and the original credits when distributing builds.

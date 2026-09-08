@@ -2,12 +2,12 @@ import 'dart:math';
 
 import 'package:args/args.dart';
 
-import 'package:cards_with_cats/cards/card.dart';
-import 'package:cards_with_cats/cards/rollout.dart';
-import 'package:cards_with_cats/hearts/hearts.dart';
-import 'package:cards_with_cats/hearts/hearts_ai.dart' as hearts_ai;
-import 'package:cards_with_cats/spades/spades.dart';
-import 'package:cards_with_cats/spades/spades_ai.dart' as spades_ai;
+import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/cards/rollout.dart';
+import 'package:scum_with_friends/hearts/hearts.dart';
+import 'package:scum_with_friends/hearts/hearts_ai.dart' as hearts_ai;
+import 'package:scum_with_friends/spades/spades.dart';
+import 'package:scum_with_friends/spades/spades_ai.dart' as spades_ai;
 
 
 void main(List<String> args) {

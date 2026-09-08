@@ -1,6 +1,6 @@
-import 'package:cards_with_cats/cards/card.dart';
-import 'package:cards_with_cats/cards/trick.dart';
-import 'package:cards_with_cats/common_ui.dart';
+import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/cards/trick.dart';
+import 'package:scum_with_friends/common_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -31,19 +31,22 @@ class _TrickHarnessState extends State<_TrickHarness> {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(children: [
-      TrickCards(
-        layout: computeLayout(context),
-        currentTrick: widget.currentTrick,
-        previousTricks: widget.previousTricks,
-        animationMode: mode,
-        numPlayers: 4,
-        onTrickCardAnimationFinished: () =>
-            _setMode(AnimationMode.holdingCompletedTrick),
-        onTrickHoldFinished: () => _setMode(AnimationMode.movingTrickToWinner),
-        onTrickToWinnerAnimationFinished: () => _setMode(AnimationMode.none),
-      ),
-    ]);
+    return Stack(
+      children: [
+        TrickCards(
+          layout: computeLayout(context),
+          currentTrick: widget.currentTrick,
+          previousTricks: widget.previousTricks,
+          animationMode: mode,
+          numPlayers: 4,
+          onTrickCardAnimationFinished: () =>
+              _setMode(AnimationMode.holdingCompletedTrick),
+          onTrickHoldFinished: () =>
+              _setMode(AnimationMode.movingTrickToWinner),
+          onTrickToWinnerAnimationFinished: () => _setMode(AnimationMode.none),
+        ),
+      ],
+    );
   }
 }
 
@@ -53,17 +56,18 @@ void main() {
   final finishedTrick = Trick(0, trickCards, 2);
 
   Widget harness({void Function(AnimationMode)? onModeChanged}) => MaterialApp(
-        home: Scaffold(
-          body: _TrickHarness(
-            currentTrick: TrickInProgress(0, const []),
-            previousTricks: [finishedTrick],
-            onModeChanged: onModeChanged,
-          ),
-        ),
-      );
+    home: Scaffold(
+      body: _TrickHarness(
+        currentTrick: TrickInProgress(0, const []),
+        previousTricks: [finishedTrick],
+        onModeChanged: onModeChanged,
+      ),
+    ),
+  );
 
-  testWidgets("the card that closes a trick stays on the table during the hold",
-      (tester) async {
+  testWidgets("the card that closes a trick stays on the table during the hold", (
+    tester,
+  ) async {
     final modes = <AnimationMode>[];
     await tester.pumpWidget(harness(onModeChanged: modes.add));
 

@@ -1,10 +1,10 @@
 import 'dart:math';
 
-import 'package:cards_with_cats/cards/card.dart';
-import 'package:cards_with_cats/cards/rollout.dart';
-import 'package:cards_with_cats/cards/trick.dart';
-import 'package:cards_with_cats/ohhell/ohhell.dart';
-import 'package:cards_with_cats/ohhell/ohhell.dart' as ohhell;
+import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/cards/rollout.dart';
+import 'package:scum_with_friends/cards/trick.dart';
+import 'package:scum_with_friends/ohhell/ohhell.dart';
+import 'package:scum_with_friends/ohhell/ohhell.dart' as ohhell;
 
 class BidRequest {
   final OhHellRuleSet rules;

@@ -1,6 +1,6 @@
 import "dart:math";
 
-import "package:cards_with_cats/cards/card.dart";
+import "package:scum_with_friends/cards/card.dart";
 
 import "../cards/rollout.dart";
 import "../cards/trick.dart";

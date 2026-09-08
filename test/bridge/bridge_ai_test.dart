@@ -1,11 +1,11 @@
 import "dart:math";
 
-import "package:cards_with_cats/bridge/bridge_ai.dart";
-import "package:cards_with_cats/cards/rollout.dart";
-import "package:cards_with_cats/cards/trick.dart";
+import "package:scum_with_friends/bridge/bridge_ai.dart";
+import "package:scum_with_friends/cards/rollout.dart";
+import "package:scum_with_friends/cards/trick.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:cards_with_cats/cards/card.dart";
-import "package:cards_with_cats/bridge/bridge.dart";
+import "package:scum_with_friends/cards/card.dart";
+import "package:scum_with_friends/bridge/bridge.dart";
 
 const c = PlayingCard.cardsFromString;
 const cb = ContractBid.fromString;
@@ -38,8 +38,12 @@ void main() {
     // Seeded: the rollout finds the finesse for the large majority of seeds but
     // not all of them, and an unseeded Random made this test fail at random.
     final rng = Random(0);
-    final result =
-        chooseCardMonteCarlo(req, mcParams, chooseCardToMaximizeTricks, rng);
+    final result = chooseCardMonteCarlo(
+      req,
+      mcParams,
+      chooseCardToMaximizeTricks,
+      rng,
+    );
     expect(result.bestCard, c("QS")[0]);
   });
 }

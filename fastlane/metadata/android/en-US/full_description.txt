@@ -1,1 +1,16 @@
-Play Hearts and Spades card games against computer-controlled cats. In Hearts, pass your bad cards to opponents and avoid taking hearts and the queen of spades. In Spades, bid on how many tricks you can take, then work with your partner to make your bid and prevent your opponents from making theirs.
+Scum With Friends turns the classic shedding card game into a private online table for you and your friends.
+
+Host a room, share the code, and start with anywhere from one to four people. Any empty seats are automatically filled by the cats, so a game is always ready. If a guest drops out, a cat can take over that seat and keep the match moving.
+
+Features:
+• Private room codes for friend games
+• 1–4 human players
+• Cats automatically fill empty seats
+• Real-time encrypted WebRTC voice chat with mute controls
+• No account required for the initial release
+• Host-authoritative rules validation
+• Opponents never receive your private hand
+• Local play against three cats
+• Open-source software
+
+Voice is encrypted in transit using WebRTC DTLS-SRTP. The rendezvous service is used only to introduce players and, when needed, provide TURN relay credentials; it does not record calls or store match hands.

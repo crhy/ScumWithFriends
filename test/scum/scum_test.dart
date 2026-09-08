@@ -1,7 +1,7 @@
 import 'dart:math';
 
-import 'package:cards_with_cats/cards/card.dart';
-import 'package:cards_with_cats/scum/scum.dart';
+import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/scum/scum.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 PlayingCard card(String s) => PlayingCard.cardFromString(s);
@@ -82,18 +82,27 @@ void main() {
     // Invalid: a card lower than the lead rank (when the follower has one).
     final follower = round.players[round.currentPlayerIndex()];
     follower.hand.sort((a, b) => a.rank.index - b.rank.index);
-    final lowerCards =
-        follower.hand.where((c) => c.rank.index < lowCard.rank.index).toList();
+    final lowerCards = follower.hand
+        .where((c) => c.rank.index < lowCard.rank.index)
+        .toList();
     if (lowerCards.isNotEmpty) {
-      expect(isValidPlay(follower.hand, [lowerCards.first], round.currentTrick),
-          isFalse);
+      expect(
+        isValidPlay(follower.hand, [lowerCards.first], round.currentTrick),
+        isFalse,
+      );
     }
     // Invalid: wrong count (a pair when a single was led).
     if (follower.hand.length >= 2 &&
         follower.hand[0].rank == follower.hand[1].rank &&
         follower.hand[0].rank.index > lowCard.rank.index) {
-      expect(isValidPlay(follower.hand, follower.hand.sublist(0, 2), round.currentTrick),
-          isFalse);
+      expect(
+        isValidPlay(
+          follower.hand,
+          follower.hand.sublist(0, 2),
+          round.currentTrick,
+        ),
+        isFalse,
+      );
     }
     // Valid: any card higher than the lead rank as a single.
     PlayingCard? higher;
@@ -110,7 +119,9 @@ void main() {
   test("Playing an ace immediately completes the trick (issue #3)", () {
     final round = roundInPlay();
     final leader = round.currentPlayerIndex();
-    final ace = round.players[leader].hand.firstWhere((c) => c.rank == Rank.ace);
+    final ace = round.players[leader].hand.firstWhere(
+      (c) => c.rank == Rank.ace,
+    );
     round.playCards([ace]);
     // No passes are collected: the trick is over and the ace player leads.
     expect(round.currentTrick.actions, isEmpty);
@@ -119,10 +130,18 @@ void main() {
 
   test("Sets of the same rank may be led and beaten by bigger sets", () {
     final hand = [
-      card("2H"), card("2D"),
-      card("3S"), card("3C"), card("3D"),
-      card("AC"), card("AH"), card("AD"), card("AS"),
-      card("KS"), card("KH"), card("KD"),
+      card("2H"),
+      card("2D"),
+      card("3S"),
+      card("3C"),
+      card("3D"),
+      card("AC"),
+      card("AH"),
+      card("AD"),
+      card("AS"),
+      card("KS"),
+      card("KH"),
+      card("KD"),
       card("JC"),
     ];
     // Leading: pairs, triples, quads available.
@@ -146,12 +165,15 @@ void main() {
     int leader = round.currentPlayerIndex();
     round.playCards([round.players[leader].hand.last]);
     // Everyone else passes.
-    while (!round.isOver() && round.currentTrick.actions.isNotEmpty &&
+    while (!round.isOver() &&
+        round.currentTrick.actions.isNotEmpty &&
         round.currentPlayerIndex() != -1) {
-      if (round.currentPlayerIndex() == leader && round.currentTrick.plays.isNotEmpty) {
+      if (round.currentPlayerIndex() == leader &&
+          round.currentTrick.plays.isNotEmpty) {
         break;
       }
-      if (round.canCurrentPlayerPass() && round.currentPlayerIndex() != leader) {
+      if (round.canCurrentPlayerPass() &&
+          round.currentPlayerIndex() != leader) {
         round.pass();
       } else {
         break;
@@ -162,38 +184,43 @@ void main() {
     expect(round.currentTrick.actions, isEmpty);
   });
 
-  test("Player who empties their hand finishes; last player is scum position",
-      () {
-    final round = roundInPlay(rng: Random(7));
-    // Force a full game driven by simple AI-less logic: always play lowest
-    // single if possible, else pass.
-    var guard = 0;
-    while (!round.isOver() && guard < 10000) {
-      guard++;
-      final player = round.currentPlayerIndex();
-      final hand = round.players[player].hand;
-      final legal = round.legalPlaysForCurrentPlayer();
-      if (legal.isEmpty) {
-        round.pass();
-      } else {
-        // Play the set that empties the hand if possible, else lowest set.
-        final emptying = legal.where((s) => s.length == hand.length).toList();
-        emptying.isNotEmpty
-            ? round.playCards(emptying.first)
-            : round.playCards(legal.reduce((a, b) =>
-                a[0].rank.index <= b[0].rank.index ? a : b));
+  test(
+    "Player who empties their hand finishes; last player is scum position",
+    () {
+      final round = roundInPlay(rng: Random(7));
+      // Force a full game driven by simple AI-less logic: always play lowest
+      // single if possible, else pass.
+      var guard = 0;
+      while (!round.isOver() && guard < 10000) {
+        guard++;
+        final player = round.currentPlayerIndex();
+        final hand = round.players[player].hand;
+        final legal = round.legalPlaysForCurrentPlayer();
+        if (legal.isEmpty) {
+          round.pass();
+        } else {
+          // Play the set that empties the hand if possible, else lowest set.
+          final emptying = legal.where((s) => s.length == hand.length).toList();
+          emptying.isNotEmpty
+              ? round.playCards(emptying.first)
+              : round.playCards(
+                  legal.reduce(
+                    (a, b) => a[0].rank.index <= b[0].rank.index ? a : b,
+                  ),
+                );
+        }
       }
-    }
-    expect(round.isOver(), isTrue);
-    final order = round.finishOrder();
-    expect(order.toSet().length, 4);
-    expect(order.length, 4);
-    final points = round.pointsTaken();
-    expect(points[order[0]], 3);
-    expect(points[order[1]], 2);
-    expect(points[order[2]], 1);
-    expect(points[order[3]], 0);
-  });
+      expect(round.isOver(), isTrue);
+      final order = round.finishOrder();
+      expect(order.toSet().length, 4);
+      expect(order.length, 4);
+      final points = round.pointsTaken();
+      expect(points[order[0]], 3);
+      expect(points[order[1]], 2);
+      expect(points[order[2]], 1);
+      expect(points[order[3]], 0);
+    },
+  );
 
   test("Trading pre-selects mandatory highest cards from scum players", () {
     final match = ScumMatch(ScumRuleSet(), Random(11));
@@ -208,8 +235,10 @@ void main() {
     expect(round.tradeSelections[viceScumSeat].length, 1);
     // The selections are the highest cards.
     final scumSorted = highestCards(round.players[scumSeat].hand, 2);
-    expect(round.tradeSelections[scumSeat][0].rank.index,
-        scumSorted[0].rank.index);
+    expect(
+      round.tradeSelections[scumSeat][0].rank.index,
+      scumSorted[0].rank.index,
+    );
     // President/VP start unselected.
     expect(round.numCardsToSelectForTrade(round.seatOrder[0]), 2);
     expect(round.numCardsToSelectForTrade(round.seatOrder[1]), 1);
@@ -222,10 +251,13 @@ void main() {
     final round = match.currentRound;
     // Player 0 finished first, so they are President.
     expect(round.roleForPlayer(0), ScumRole.president);
-    round.setTradeSelection(round.seatOrder[0],
-        highestCards(round.players[round.seatOrder[0]].hand.reversed.toList(), 2));
-    round.setTradeSelection(round.seatOrder[1],
-        [round.players[round.seatOrder[1]].hand.last]);
+    round.setTradeSelection(
+      round.seatOrder[0],
+      highestCards(round.players[round.seatOrder[0]].hand.reversed.toList(), 2),
+    );
+    round.setTradeSelection(round.seatOrder[1], [
+      round.players[round.seatOrder[1]].hand.last,
+    ]);
     final scumBefore = round.players[round.seatOrder[3]].hand.length;
     final presidentBefore = round.players[round.seatOrder[0]].hand.length;
     round.exchangeCards();
@@ -263,13 +295,24 @@ void main() {
     final match = ScumMatch(ScumRuleSet(), Random(5));
     forceFinishRound(match, [2, 0, 3, 1]);
     match.finishRound();
-    match.currentRound.setTradeSelection(match.currentRound.seatOrder[0],
-        highestCards(match.currentRound.players[match.currentRound.seatOrder[0]].hand, 2));
-    match.currentRound.setTradeSelection(match.currentRound.seatOrder[1],
-        [match.currentRound.players[match.currentRound.seatOrder[1]].hand.first]);
+    match.currentRound.setTradeSelection(
+      match.currentRound.seatOrder[0],
+      highestCards(
+        match.currentRound.players[match.currentRound.seatOrder[0]].hand,
+        2,
+      ),
+    );
+    match.currentRound.setTradeSelection(match.currentRound.seatOrder[1], [
+      match.currentRound.players[match.currentRound.seatOrder[1]].hand.first,
+    ]);
     match.currentRound.exchangeCards();
-    match.currentRound.playCards(
-        [match.currentRound.players[match.currentRound.currentPlayerIndex()].hand.last]);
+    match.currentRound.playCards([
+      match
+          .currentRound
+          .players[match.currentRound.currentPlayerIndex()]
+          .hand
+          .last,
+    ]);
 
     final json = match.toJson();
     final restored = ScumMatch.fromJson(json, Random(5));

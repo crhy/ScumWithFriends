@@ -1,8 +1,8 @@
 import 'dart:math';
 
-import 'package:cards_with_cats/cards/rollout.dart';
-import 'package:cards_with_cats/ohhell/ohhell.dart';
-import 'package:cards_with_cats/ohhell/ohhell_ai.dart';
+import 'package:scum_with_friends/cards/rollout.dart';
+import 'package:scum_with_friends/ohhell/ohhell.dart';
+import 'package:scum_with_friends/ohhell/ohhell_ai.dart';
 
 import 'cards/card.dart';
 

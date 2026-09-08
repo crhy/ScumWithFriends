@@ -1,0 +1,56 @@
+# Roadmap
+
+## v0.1 - playable vertical slice
+
+- [x] Standalone Flutter identity.
+- [x] Preserve local Scum-with-cats mode.
+- [x] Host/join private rooms.
+- [x] 1-4 humans; cats fill open seats.
+- [x] WebRTC audio mesh.
+- [x] Reliable WebRTC game channels.
+- [x] Host-authoritative Scum engine.
+- [x] Per-seat filtered game state.
+- [x] Cat takeover when a guest leaves.
+- [x] Ephemeral signaling service.
+- [x] coturn REST credentials.
+- [x] Basic online table/action UI.
+- [ ] Run Flutter analyzer/tests on development machine.
+- [ ] Android two-device LAN test.
+- [ ] Android two-network TURN test (Wi-Fi vs cellular).
+- [ ] Linux <-> Android cross-platform test.
+- [ ] Polish online UI to match original physical card table.
+- [ ] App icon/store art and privacy policy.
+
+## v0.2 - resilient friends release
+
+- Reconnect to the same seat for a grace period.
+- Host migration if the original host drops.
+- Share-sheet deep links for room invites.
+- App-layer FrameCryptor voice E2EE and verification phrase.
+- Voice activity indicators.
+- Bluetooth/speaker output selector where platform APIs permit.
+- Push-to-talk option.
+- Background/lock-screen audio behavior on mobile.
+- Network quality indicator.
+- Protocol versioning and sequence numbers.
+
+## v0.3 - release engineering
+
+- Android closed testing / Play release.
+- Linux Flatpak packaging.
+- Windows package.
+- macOS signing/notarization.
+- iOS TestFlight/App Store.
+- Automated release artifacts in GitHub Actions.
+- Crash reporting designed to exclude room/game/audio content.
+
+## Later, only if wanted
+
+- Friends/accounts.
+- Persistent stats synced across devices.
+- Spectators.
+- Public matchmaking.
+- Ranked server-authoritative mode.
+- Text chat/reactions.
+
+Public matchmaking changes the moderation and anti-cheat requirements substantially and should not be mixed into the private-friends MVP.

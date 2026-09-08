@@ -1,7 +1,7 @@
 import "package:flutter_test/flutter_test.dart";
-import "package:cards_with_cats/cards/card.dart";
-import "package:cards_with_cats/cards/trick.dart";
-import "package:cards_with_cats/hearts/hearts.dart";
+import "package:scum_with_friends/cards/card.dart";
+import "package:scum_with_friends/cards/trick.dart";
+import "package:scum_with_friends/hearts/hearts.dart";
 
 const c = PlayingCard.cardsFromString;
 
@@ -12,12 +12,18 @@ void main() {
     final currentTrick = TrickInProgress(0);
 
     final prevTricksNoHearts = [Trick(0, c("8S 7S 6S 5S"), 0)];
-    expect(legalPlays(hand, currentTrick, prevTricksNoHearts, rules), c("AS 4C"));
+    expect(
+      legalPlays(hand, currentTrick, prevTricksNoHearts, rules),
+      c("AS 4C"),
+    );
 
     final prevTricksWithHearts = [Trick(0, c("8S 7S KH 5S"), 0)];
-    expect(legalPlays(hand, currentTrick, prevTricksWithHearts, rules), c("AS QH 4C"));
+    expect(
+      legalPlays(hand, currentTrick, prevTricksWithHearts, rules),
+      c("AS QH 4C"),
+    );
   });
-  
+
   test("Follows", () {
     final rules = HeartsRuleSet();
     final hand = c("AS 2S QH 4C");

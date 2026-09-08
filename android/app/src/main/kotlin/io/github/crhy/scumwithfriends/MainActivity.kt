@@ -1,4 +1,4 @@
-package io.github.crhy.scumwithcats
+package io.github.crhy.scumwithfriends
 
 import io.flutter.embedding.android.FlutterActivity
 

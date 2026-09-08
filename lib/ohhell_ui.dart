@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:cards_with_cats/cards/trick.dart';
-import 'package:cards_with_cats/soundeffects.dart';
-import 'package:cards_with_cats/stats/stats_store.dart';
+import 'package:scum_with_friends/cards/trick.dart';
+import 'package:scum_with_friends/soundeffects.dart';
+import 'package:scum_with_friends/stats/stats_store.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 

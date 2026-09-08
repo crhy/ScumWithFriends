@@ -1,8 +1,8 @@
 import 'dart:math';
 
-import 'package:cards_with_cats/cards/card.dart';
-import 'package:cards_with_cats/scum/scum.dart';
-import 'package:cards_with_cats/scum/scum_ai.dart';
+import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/scum/scum.dart';
+import 'package:scum_with_friends/scum/scum_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 PlayingCard card(String s) => PlayingCard.cardFromString(s);
@@ -10,7 +10,12 @@ PlayingCard card(String s) => PlayingCard.cardFromString(s);
 void main() {
   test("Mandatory pass returns the highest cards", () {
     final hand = [
-      card("2C"), card("7D"), card("9H"), card("AS"), card("KH"), card("KS"),
+      card("2C"),
+      card("7D"),
+      card("9H"),
+      card("AS"),
+      card("KH"),
+      card("KS"),
     ];
     final two = mandatoryCardsToGive(hand, 2);
     expect(two[0].rank, Rank.ace);
@@ -27,11 +32,13 @@ void main() {
       card("QH"), card("QS"), // pair of queens
     ];
     final give = chooseCardsToGive(
-        ScumTradeRequest(hand: hand, count: 2, myRole: ScumRole.president));
+      ScumTradeRequest(hand: hand, count: 2, myRole: ScumRole.president),
+    );
     expect(give.map((c) => c.rank).toSet(), {Rank.five, Rank.nine});
     // Asking for a third card must break the lowest set.
     final give3 = chooseCardsToGive(
-        ScumTradeRequest(hand: hand, count: 3, myRole: ScumRole.president));
+      ScumTradeRequest(hand: hand, count: 3, myRole: ScumRole.president),
+    );
     expect(give3.length, 3);
     expect(give3.where((c) => c.rank == Rank.two).length, 1);
   });
@@ -60,8 +67,11 @@ void main() {
         expect(play[0].rank, Rank.five);
       }
     }
-    expect(beats, greaterThan(runs * 9 ~/ 10),
-        reason: "AI should almost always beat a 3 lead holding 5-9-J");
+    expect(
+      beats,
+      greaterThan(runs * 9 ~/ 10),
+      reason: "AI should almost always beat a 3 lead holding 5-9-J",
+    );
   });
 
   test("AI preserves high cards when only they can beat a cheap play", () {
@@ -92,9 +102,16 @@ void main() {
 
   test("issue #10: the AI does not lead a high quad early", () {
     final hand = [
-      card("KS"), card("KH"), card("KD"), card("KC"),
-      card("3H"), card("4D"), card("5S"), card("6C"),
-      card("7H"), card("8D"),
+      card("KS"),
+      card("KH"),
+      card("KD"),
+      card("KC"),
+      card("3H"),
+      card("4D"),
+      card("5S"),
+      card("6C"),
+      card("7H"),
+      card("8D"),
     ];
     for (int seed = 0; seed < 40; seed++) {
       final req = ScumPlayRequest(
@@ -109,8 +126,11 @@ void main() {
       );
       final play = chooseScumPlay(req, Random(seed));
       final isKingsQuad = play.length == 4 && play[0].rank == Rank.king;
-      expect(isKingsQuad, isFalse,
-          reason: "seed $seed led quad kings with a deep hand");
+      expect(
+        isKingsQuad,
+        isFalse,
+        reason: "seed $seed led quad kings with a deep hand",
+      );
     }
   });
 
@@ -127,11 +147,15 @@ void main() {
             final needed = round.numCardsToSelectForTrade(i);
             if (needed > 0) {
               round.setTradeSelection(
-                  i,
-                  chooseCardsToGive(ScumTradeRequest(
-                      hand: round.players[i].hand,
-                      count: needed,
-                      myRole: round.roleForPlayer(i))));
+                i,
+                chooseCardsToGive(
+                  ScumTradeRequest(
+                    hand: round.players[i].hand,
+                    count: needed,
+                    myRole: round.roleForPlayer(i),
+                  ),
+                ),
+              );
             }
           }
           round.exchangeCards();
@@ -141,16 +165,23 @@ void main() {
         final req = ScumPlayRequest.fromRound(round, playerIndex);
         final cards = chooseScumPlay(req, rng);
         if (cards.isEmpty) {
-          expect(round.canCurrentPlayerPass(), isTrue,
-              reason: "AI passed illegally");
+          expect(
+            round.canCurrentPlayerPass(),
+            isTrue,
+            reason: "AI passed illegally",
+          );
           round.pass();
         } else {
           expect(
-              isValidPlay(round.players[playerIndex].hand, cards,
-                  round.currentTrick),
-              isTrue,
-              reason:
-                  "AI played invalid set ${PlayingCard.stringFromCards(cards)}");
+            isValidPlay(
+              round.players[playerIndex].hand,
+              cards,
+              round.currentTrick,
+            ),
+            isTrue,
+            reason:
+                "AI played invalid set ${PlayingCard.stringFromCards(cards)}",
+          );
           round.playCards(cards);
         }
       }
@@ -172,11 +203,15 @@ void main() {
               final needed = round.numCardsToSelectForTrade(i);
               if (needed > 0) {
                 round.setTradeSelection(
-                    i,
-                    chooseCardsToGive(ScumTradeRequest(
-                        hand: round.players[i].hand,
-                        count: needed,
-                        myRole: round.roleForPlayer(i))));
+                  i,
+                  chooseCardsToGive(
+                    ScumTradeRequest(
+                      hand: round.players[i].hand,
+                      count: needed,
+                      myRole: round.roleForPlayer(i),
+                    ),
+                  ),
+                );
               }
             }
             round.exchangeCards();
@@ -191,8 +226,11 @@ void main() {
             round.playCards(cards);
           }
         }
-        expect(match.currentRound.isOver(), isTrue,
-            reason: "Round did not finish");
+        expect(
+          match.currentRound.isOver(),
+          isTrue,
+          reason: "Round did not finish",
+        );
         match.finishRound();
       }
     }

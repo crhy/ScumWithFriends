@@ -1,6 +1,7 @@
 import 'dart:math';
-import 'package:cards_with_cats/scum/scum.dart';
-import 'package:cards_with_cats/scum/scum_ai.dart';
+
+import 'package:scum_with_friends/scum/scum.dart';
+import 'package:scum_with_friends/scum/scum_ai.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -20,11 +21,15 @@ void main() {
                 final needed = round.numCardsToSelectForTrade(i);
                 if (needed > 0) {
                   round.setTradeSelection(
-                      i,
-                      chooseCardsToGive(ScumTradeRequest(
-                          hand: round.players[i].hand,
-                          count: needed,
-                          myRole: round.roleForPlayer(i))));
+                    i,
+                    chooseCardsToGive(
+                      ScumTradeRequest(
+                        hand: round.players[i].hand,
+                        count: needed,
+                        myRole: round.roleForPlayer(i),
+                      ),
+                    ),
+                  );
                 }
               }
               round.exchangeCards();

@@ -1,11 +1,11 @@
 import "dart:math";
 
-import "package:cards_with_cats/cards/rollout.dart";
-import "package:cards_with_cats/cards/trick.dart";
+import "package:scum_with_friends/cards/rollout.dart";
+import "package:scum_with_friends/cards/trick.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:cards_with_cats/cards/card.dart";
-import "package:cards_with_cats/spades/spades.dart";
-import "package:cards_with_cats/spades/spades_ai.dart";
+import "package:scum_with_friends/cards/card.dart";
+import "package:scum_with_friends/spades/spades.dart";
+import "package:scum_with_friends/spades/spades_ai.dart";
 
 const c = PlayingCard.cardsFromString;
 
@@ -95,7 +95,12 @@ void main() {
       );
       // Let partner win, and take the last trick with AS to make the bid.
       expect(req.currentPlayerIndex(), 0);
-      final mcCard = chooseCardMonteCarlo(req, makeMCParams(50, 20), chooseCardRandom, Random(17)).bestCard;
+      final mcCard = chooseCardMonteCarlo(
+        req,
+        makeMCParams(50, 20),
+        chooseCardRandom,
+        Random(17),
+      ).bestCard;
       expect(mcCard, isIn(c("9S")));
     });
 
@@ -110,7 +115,12 @@ void main() {
       );
       // Play AS to make bid exactly and avoid bags.
       expect(req.currentPlayerIndex(), 0);
-      final mcCard = chooseCardMonteCarlo(req, makeMCParams(50, 20), chooseCardRandom, Random(17)).bestCard;
+      final mcCard = chooseCardMonteCarlo(
+        req,
+        makeMCParams(50, 20),
+        chooseCardRandom,
+        Random(17),
+      ).bestCard;
       expect(mcCard, isIn(c("AS")));
     });
 
@@ -125,23 +135,33 @@ void main() {
       );
       // Play 9S to limit opponents to 8 tricks so they fail their bid.
       expect(req.currentPlayerIndex(), 0);
-      final mcCard = chooseCardMonteCarlo(req, makeMCParams(50, 20), chooseCardRandom, Random(17)).bestCard;
+      final mcCard = chooseCardMonteCarlo(
+        req,
+        makeMCParams(50, 20),
+        chooseCardRandom,
+        Random(17),
+      ).bestCard;
       expect(mcCard, isIn(c("9S")));
     });
 
     test("Cover partner nil bid", () {
       final req = CardToPlayRequest(
-          rules: SpadesRuleSet(),
-          scoresBeforeRound: [0, 0],
-          hand: hand,
-          previousTricks: previousTricks,
-          currentTrick: currentTrick,
-          bids: [5, 3, 0, 4],
+        rules: SpadesRuleSet(),
+        scoresBeforeRound: [0, 0],
+        hand: hand,
+        previousTricks: previousTricks,
+        currentTrick: currentTrick,
+        bids: [5, 3, 0, 4],
       );
       // Partner bid nil so we should cover with AS, even though this will
       // result in losing the last trick and not making our bid.
       expect(req.currentPlayerIndex(), 0);
-      final mcCard = chooseCardMonteCarlo(req, makeMCParams(50, 20), chooseCardRandom, Random(17)).bestCard;
+      final mcCard = chooseCardMonteCarlo(
+        req,
+        makeMCParams(50, 20),
+        chooseCardRandom,
+        Random(17),
+      ).bestCard;
       expect(mcCard, isIn(c("AS")));
     });
   });

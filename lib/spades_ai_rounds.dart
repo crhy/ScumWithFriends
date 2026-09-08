@@ -1,8 +1,8 @@
 import 'dart:math';
 
-import 'package:cards_with_cats/cards/rollout.dart';
-import 'package:cards_with_cats/spades/spades.dart';
-import 'package:cards_with_cats/spades/spades_ai.dart';
+import 'package:scum_with_friends/cards/rollout.dart';
+import 'package:scum_with_friends/spades/spades.dart';
+import 'package:scum_with_friends/spades/spades_ai.dart';
 
 import 'cards/card.dart';
 

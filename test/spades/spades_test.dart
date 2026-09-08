@@ -1,7 +1,7 @@
 import "package:flutter_test/flutter_test.dart";
-import "package:cards_with_cats/cards/card.dart";
-import "package:cards_with_cats/cards/trick.dart";
-import "package:cards_with_cats/spades/spades.dart";
+import "package:scum_with_friends/cards/card.dart";
+import "package:scum_with_friends/cards/trick.dart";
+import "package:scum_with_friends/spades/spades.dart";
 
 const c = PlayingCard.cardsFromString;
 
@@ -144,8 +144,16 @@ void main() {
       round.players[1].bid = 4;
       round.players[3].bid = 0;
       // Make player 1 take the 8th trick so that player 3 makes nil.
-      round.previousTricks[7] = Trick.fromJson({"leader": 0, "cards": "2C JC 4C 6C", "winner": 1});
-      round.previousTricks[8] = Trick.fromJson({"leader": 1, "cards": "4H 8H TH QH", "winner": 0});
+      round.previousTricks[7] = Trick.fromJson({
+        "leader": 0,
+        "cards": "2C JC 4C 6C",
+        "winner": 1,
+      });
+      round.previousTricks[8] = Trick.fromJson({
+        "leader": 1,
+        "cards": "4H 8H TH QH",
+        "winner": 0,
+      });
 
       round.initialScores = [100, 200];
       final scores = round.pointsTaken();

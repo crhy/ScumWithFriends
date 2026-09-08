@@ -1,4 +1,4 @@
-import 'package:cards_with_cats/ohhell/ohhell.dart';
+import 'package:scum_with_friends/ohhell/ohhell.dart';
 
 class OhHellStats {
   final int numMatches;

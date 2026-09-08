@@ -1,7 +1,7 @@
 import 'dart:collection';
 
-import 'package:cards_with_cats/bridge/bridge_bidding_rules.dart';
-import 'package:cards_with_cats/bridge/utils.dart';
+import 'package:scum_with_friends/bridge/bridge_bidding_rules.dart';
+import 'package:scum_with_friends/bridge/utils.dart';
 
 import '../cards/card.dart';
 import 'bridge.dart';

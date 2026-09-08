@@ -1,0 +1,458 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/scum/scum.dart';
+import 'package:scum_with_friends/scum/scum_ai.dart';
+
+class OnlineSeat {
+  final int seat;
+  final String name;
+  final String? peerId;
+  final bool isCat;
+  final int catImageIndex;
+
+  const OnlineSeat({
+    required this.seat,
+    required this.name,
+    required this.peerId,
+    required this.isCat,
+    required this.catImageIndex,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'seat': seat,
+    'name': name,
+    'peerId': peerId,
+    'isCat': isCat,
+    'catImageIndex': catImageIndex,
+  };
+
+  factory OnlineSeat.fromJson(Map<String, dynamic> json) => OnlineSeat(
+    seat: json['seat'] as int,
+    name: json['name'] as String,
+    peerId: json['peerId'] as String?,
+    isCat: json['isCat'] as bool? ?? false,
+    catImageIndex: json['catImageIndex'] as int? ?? 0,
+  );
+
+  OnlineSeat asCat({required String catName}) => OnlineSeat(
+    seat: seat,
+    name: catName,
+    peerId: null,
+    isCat: true,
+    catImageIndex: catImageIndex,
+  );
+}
+
+class HumanPlayer {
+  final String peerId;
+  final String name;
+
+  const HumanPlayer(this.peerId, this.name);
+}
+
+class OnlineTrickAction {
+  final int player;
+  final String cards;
+
+  const OnlineTrickAction({required this.player, required this.cards});
+
+  bool get isPass => cards.isEmpty;
+
+  Map<String, dynamic> toJson() => {'player': player, 'cards': cards};
+
+  factory OnlineTrickAction.fromJson(Map<String, dynamic> json) =>
+      OnlineTrickAction(
+        player: json['player'] as int,
+        cards: json['cards'] as String? ?? '',
+      );
+}
+
+/// A privacy-filtered projection of the authoritative game state for one seat.
+class OnlineScumView {
+  final int localSeat;
+  final List<OnlineSeat> seats;
+  final List<int> scores;
+  final int roundsCompleted;
+  final int totalRounds;
+  final bool firstRound;
+  final String roundStatus;
+  final bool roundOver;
+  final bool matchOver;
+  final int currentPlayer;
+  final List<int> handCounts;
+  final List<int?> finishPositions;
+  final String hand;
+  final String receivedCards;
+  final String role;
+  final List<String> roleNames;
+  final int tradeCardsRequired;
+  final List<String> legalPlays;
+  final bool canPass;
+  final List<OnlineTrickAction> trickActions;
+  final List<int> winningSeats;
+
+  const OnlineScumView({
+    required this.localSeat,
+    required this.seats,
+    required this.scores,
+    required this.roundsCompleted,
+    required this.totalRounds,
+    required this.firstRound,
+    required this.roundStatus,
+    required this.roundOver,
+    required this.matchOver,
+    required this.currentPlayer,
+    required this.handCounts,
+    required this.finishPositions,
+    required this.hand,
+    required this.receivedCards,
+    required this.role,
+    required this.roleNames,
+    required this.tradeCardsRequired,
+    required this.legalPlays,
+    required this.canPass,
+    required this.trickActions,
+    required this.winningSeats,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'localSeat': localSeat,
+    'seats': [for (final seat in seats) seat.toJson()],
+    'scores': scores,
+    'roundsCompleted': roundsCompleted,
+    'totalRounds': totalRounds,
+    'firstRound': firstRound,
+    'roundStatus': roundStatus,
+    'roundOver': roundOver,
+    'matchOver': matchOver,
+    'currentPlayer': currentPlayer,
+    'handCounts': handCounts,
+    'finishPositions': finishPositions,
+    'hand': hand,
+    'receivedCards': receivedCards,
+    'role': role,
+    'roleNames': roleNames,
+    'tradeCardsRequired': tradeCardsRequired,
+    'legalPlays': legalPlays,
+    'canPass': canPass,
+    'trickActions': [for (final action in trickActions) action.toJson()],
+    'winningSeats': winningSeats,
+  };
+
+  factory OnlineScumView.fromJson(Map<String, dynamic> json) => OnlineScumView(
+    localSeat: json['localSeat'] as int,
+    seats: (json['seats'] as List)
+        .map((v) => OnlineSeat.fromJson(Map<String, dynamic>.from(v as Map)))
+        .toList(),
+    scores: List<int>.from(json['scores'] as List),
+    roundsCompleted: json['roundsCompleted'] as int,
+    totalRounds: json['totalRounds'] as int,
+    firstRound: json['firstRound'] as bool,
+    roundStatus: json['roundStatus'] as String,
+    roundOver: json['roundOver'] as bool,
+    matchOver: json['matchOver'] as bool,
+    currentPlayer: json['currentPlayer'] as int,
+    handCounts: List<int>.from(json['handCounts'] as List),
+    finishPositions: (json['finishPositions'] as List)
+        .map((v) => v as int?)
+        .toList(),
+    hand: json['hand'] as String? ?? '',
+    receivedCards: json['receivedCards'] as String? ?? '',
+    role: json['role'] as String? ?? 'Citizen',
+    roleNames: List<String>.from(json['roleNames'] as List? ?? const []),
+    tradeCardsRequired: json['tradeCardsRequired'] as int? ?? 0,
+    legalPlays: List<String>.from(json['legalPlays'] as List? ?? const []),
+    canPass: json['canPass'] as bool? ?? false,
+    trickActions: (json['trickActions'] as List? ?? const [])
+        .map(
+          (v) =>
+              OnlineTrickAction.fromJson(Map<String, dynamic>.from(v as Map)),
+        )
+        .toList(),
+    winningSeats: List<int>.from(json['winningSeats'] as List? ?? const []),
+  );
+
+  OnlineSeat get localPlayer => seats[localSeat];
+}
+
+typedef PeerSender = Future<bool> Function(
+  String peerId,
+  Map<String, dynamic> message,
+);
+
+/// Owns the one canonical ScumMatch for an online room.
+///
+/// The host validates commands, runs cat turns, and distributes a separately
+/// filtered view to each human peer. Human seat 0 is always the host.
+class ScumNetworkHost {
+  static const _catNames = ['Mochi', 'Pixel', 'Beans', 'Luna'];
+
+  final Random rng;
+  final PeerSender sendToPeer;
+  late final ScumMatch match;
+  late List<OnlineSeat> seats;
+  final Map<String, int> _seatByPeer = {};
+  final _localViews = StreamController<OnlineScumView>.broadcast();
+
+  ScumNetworkHost({
+    required List<HumanPlayer> humans,
+    required this.sendToPeer,
+    Random? random,
+    int numRounds = 8,
+  }) : rng = random ?? Random() {
+    if (humans.isEmpty || humans.length > 4) {
+      throw ArgumentError('Online Scum requires 1-4 human players.');
+    }
+
+    final catIndices = [0, 1, 2, 3]..shuffle(rng);
+    seats = List.generate(4, (seat) {
+      if (seat < humans.length) {
+        final human = humans[seat];
+        _seatByPeer[human.peerId] = seat;
+        return OnlineSeat(
+          seat: seat,
+          name: human.name,
+          peerId: human.peerId,
+          isCat: false,
+          catImageIndex: catIndices[seat],
+        );
+      }
+      return OnlineSeat(
+        seat: seat,
+        name: _catNames[catIndices[seat] % _catNames.length],
+        peerId: null,
+        isCat: true,
+        catImageIndex: catIndices[seat],
+      );
+    });
+
+    final rules = ScumRuleSet()
+      ..numPlayers = 4
+      ..numRounds = numRounds;
+    match = ScumMatch(rules, rng);
+    _advanceCats();
+  }
+
+  Stream<OnlineScumView> get localViews => _localViews.stream;
+  int? seatForPeer(String peerId) => _seatByPeer[peerId];
+
+  OnlineScumView viewForSeat(int seat) {
+    final round = match.currentRound;
+    final roundOver = round.isOver();
+    final matchOver = match.isMatchOver();
+    final currentPlayer = round.status == ScumRoundStatus.playing && !roundOver
+        ? round.currentPlayerIndex()
+        : -1;
+
+    final hand = [...round.players[seat].hand]
+      ..sort((a, b) {
+        final rank = b.rank.index.compareTo(a.rank.index);
+        return rank != 0 ? rank : b.suit.index.compareTo(a.suit.index);
+      });
+
+    final legalPlays = currentPlayer == seat
+        ? [
+            for (final cards in round.legalPlaysForCurrentPlayer())
+              PlayingCard.stringFromCards(cards),
+          ]
+        : const <String>[];
+
+    var tradeCardsRequired = 0;
+    if (round.status == ScumRoundStatus.trading) {
+      final needed = round.numCardsToSelectForTrade(seat);
+      if (needed > 0 && round.tradeSelections[seat].length != needed) {
+        tradeCardsRequired = needed;
+      }
+    }
+
+    return OnlineScumView(
+      localSeat: seat,
+      seats: List.unmodifiable(seats),
+      scores: List.unmodifiable(match.scores),
+      roundsCompleted: match.roundsCompleted,
+      totalRounds: match.rules.numRounds,
+      firstRound: round.firstRound,
+      roundStatus: round.status.name,
+      roundOver: roundOver,
+      matchOver: matchOver,
+      currentPlayer: currentPlayer,
+      handCounts: [for (final player in round.players) player.hand.length],
+      finishPositions: [
+        for (final player in round.players) player.finishPosition,
+      ],
+      hand: PlayingCard.stringFromCards(hand),
+      receivedCards: PlayingCard.stringFromCards(
+        round.players[seat].receivedCards,
+      ),
+      role: round.displayNameForPlayer(seat),
+      roleNames: [
+        for (var i = 0; i < round.players.length; i++)
+          round.displayNameForPlayer(i),
+      ],
+      tradeCardsRequired: tradeCardsRequired,
+      legalPlays: legalPlays,
+      canPass: currentPlayer == seat && round.canCurrentPlayerPass(),
+      trickActions: [
+        for (final action in round.currentTrick.actions)
+          OnlineTrickAction(
+            player: action.player,
+            cards: PlayingCard.stringFromCards(action.cards),
+          ),
+      ],
+      winningSeats: matchOver ? match.winningPlayers() : const [],
+    );
+  }
+
+  Future<void> broadcast() async {
+    // Seat 0 is always the host and is consumed locally.
+    if (!_localViews.isClosed) {
+      _localViews.add(viewForSeat(0));
+    }
+    for (final entry in _seatByPeer.entries) {
+      final peerId = entry.key;
+      final seat = entry.value;
+      if (seat == 0) continue;
+      await sendToPeer(peerId, {
+        'type': 'game_state',
+        'view': viewForSeat(seat).toJson(),
+      });
+    }
+  }
+
+  Future<void> acceptPeerMessage(
+    String peerId,
+    Map<String, dynamic> message,
+  ) async {
+    final seat = _seatByPeer[peerId];
+    if (seat == null || message['type'] != 'game_command') return;
+    await submitCommand(seat, message);
+  }
+
+  Future<void> submitCommand(int seat, Map<String, dynamic> command) async {
+    try {
+      final round = match.currentRound;
+      switch (command['command']) {
+        case 'play':
+          _requireTurn(seat);
+          final cards = PlayingCard.cardsFromString(command['cards'] as String);
+          round.playCards(cards);
+          break;
+        case 'pass':
+          _requireTurn(seat);
+          round.pass();
+          break;
+        case 'trade':
+          if (round.status != ScumRoundStatus.trading) {
+            throw StateError('The round is not trading.');
+          }
+          final cards = PlayingCard.cardsFromString(command['cards'] as String);
+          round.setTradeSelection(seat, cards);
+          if (round.readyToExchange()) {
+            round.exchangeCards();
+          }
+          break;
+        case 'next_round':
+          if (seat != 0) throw StateError('Only the host advances rounds.');
+          if (!round.isOver()) throw StateError('The round is not over.');
+          if (!match.isMatchOver()) match.finishRound();
+          break;
+        default:
+          throw ArgumentError('Unknown game command.');
+      }
+      _advanceCats();
+      await broadcast();
+    } catch (error) {
+      final peerId = seats[seat].peerId;
+      if (seat == 0) {
+        if (!_localViews.isClosed) _localViews.add(viewForSeat(0));
+      } else if (peerId != null) {
+        await sendToPeer(peerId, {
+          'type': 'game_error',
+          'message': error.toString(),
+        });
+      }
+    }
+  }
+
+  void _requireTurn(int seat) {
+    final round = match.currentRound;
+    if (round.status != ScumRoundStatus.playing ||
+        round.isOver() ||
+        round.currentPlayerIndex() != seat) {
+      throw StateError('It is not seat $seat\'s turn.');
+    }
+  }
+
+  void _advanceCats() {
+    if (match.isMatchOver()) return;
+    var safety = 0;
+    while (safety++ < 500) {
+      final round = match.currentRound;
+      if (round.isOver()) return;
+
+      if (round.status == ScumRoundStatus.trading) {
+        for (int seat = 0; seat < 4; seat++) {
+          if (!seats[seat].isCat) continue;
+          final needed = round.numCardsToSelectForTrade(seat);
+          if (needed <= 0 || round.tradeSelections[seat].length == needed) {
+            continue;
+          }
+          final cards = chooseCardsToGive(
+            ScumTradeRequest(
+              hand: round.players[seat].hand,
+              count: needed,
+              myRole: round.roleForPlayer(seat),
+            ),
+          );
+          round.setTradeSelection(seat, cards);
+        }
+        if (round.readyToExchange()) {
+          round.exchangeCards();
+          continue;
+        }
+        return;
+      }
+
+      final current = round.currentPlayerIndex();
+      if (current < 0 || !seats[current].isCat) return;
+
+      final request = ScumPlayRequest.fromRound(round, current);
+      var cards = chooseScumPlay(request, rng);
+      if (cards.isNotEmpty &&
+          !isValidPlay(
+            round.players[current].hand,
+            cards,
+            round.currentTrick,
+          )) {
+        cards = const [];
+      }
+      if (cards.isEmpty && !round.canCurrentPlayerPass()) {
+        final legal = round.legalPlaysForCurrentPlayer();
+        if (legal.isNotEmpty) cards = legal.first;
+      }
+      if (cards.isEmpty) {
+        round.pass();
+      } else {
+        round.playCards(List.of(cards));
+      }
+    }
+    throw StateError('Cat turn safety limit exceeded.');
+  }
+
+  /// If a guest disappears during a match, that seat immediately becomes a
+  /// cat so the remaining friends can finish. Host migration is a later phase.
+  Future<void> replaceDisconnectedPeerWithCat(String peerId) async {
+    final seat = _seatByPeer.remove(peerId);
+    if (seat == null || seat == 0) return;
+    final old = seats[seat];
+    seats[seat] = old.asCat(
+      catName: _catNames[old.catImageIndex % _catNames.length],
+    );
+    _advanceCats();
+    await broadcast();
+  }
+
+  Future<void> close() => _localViews.close();
+}

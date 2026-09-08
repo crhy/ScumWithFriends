@@ -1,4 +1,4 @@
-import 'package:cards_with_cats/spades/spades.dart';
+import 'package:scum_with_friends/spades/spades.dart';
 
 class SpadesStats {
   final int numMatches;

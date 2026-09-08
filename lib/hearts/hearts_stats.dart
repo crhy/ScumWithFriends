@@ -1,4 +1,4 @@
-import 'package:cards_with_cats/hearts/hearts.dart';
+import 'package:scum_with_friends/hearts/hearts.dart';
 
 class HeartsStats {
   final int numMatches;

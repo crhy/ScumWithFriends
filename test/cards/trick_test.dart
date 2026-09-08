@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:cards_with_cats/cards/card.dart';
-import 'package:cards_with_cats/cards/trick.dart';
+import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/cards/trick.dart';
 
 const cs = PlayingCard.cardsFromString;
 
@@ -37,16 +37,17 @@ void main() {
 
   test('Claiming remaining tricks', () {
     final canClaimHighCardsNoTrump = willLeadingPlayerWinAllRemainingTricks(
-        leadingPlayerCards: cs("AS KS AH QH JH 6D 4D"),
-        remainingCards: cs("QS JS TS 9H 8H 2H 3D 2D AC KC"),
+      leadingPlayerCards: cs("AS KS AH QH JH 6D 4D"),
+      remainingCards: cs("QS JS TS 9H 8H 2H 3D 2D AC KC"),
     );
     expect(canClaimHighCardsNoTrump, true);
 
-    final canClaimHighCardsButNotAllTrumps = willLeadingPlayerWinAllRemainingTricks(
-        leadingPlayerCards: cs("AS KS AH QH JH 6D 4D"),
-        remainingCards: cs("2S 9H 8H 2H 3D 2D AC KC"),
-        trump: Suit.spades,
-    );
+    final canClaimHighCardsButNotAllTrumps =
+        willLeadingPlayerWinAllRemainingTricks(
+          leadingPlayerCards: cs("AS KS AH QH JH 6D 4D"),
+          remainingCards: cs("2S 9H 8H 2H 3D 2D AC KC"),
+          trump: Suit.spades,
+        );
     expect(canClaimHighCardsButNotAllTrumps, false);
 
     final canClaimWithOnlyHighTrumps = willLeadingPlayerWinAllRemainingTricks(
@@ -56,17 +57,19 @@ void main() {
     );
     expect(canClaimWithOnlyHighTrumps, true);
 
-    final canClaimWithLowerCardThanRemaining = willLeadingPlayerWinAllRemainingTricks(
-      leadingPlayerCards: cs("AS KS QS JS 2S AH KD QC"),
-      remainingCards: cs("3S KH QH JH 8D 7D 6C 5C"),
-    );
+    final canClaimWithLowerCardThanRemaining =
+        willLeadingPlayerWinAllRemainingTricks(
+          leadingPlayerCards: cs("AS KS QS JS 2S AH KD QC"),
+          remainingCards: cs("3S KH QH JH 8D 7D 6C 5C"),
+        );
     expect(canClaimWithLowerCardThanRemaining, false);
 
-    final canClaimWithLowerTrumpThanRemaining = willLeadingPlayerWinAllRemainingTricks(
-      leadingPlayerCards: cs("AD QD JD TD 8D"),
-      remainingCards: cs("9D 4S 3S 2S 4H 3H 2H 4C 3C 2C"),
-      trump: Suit.diamonds,
-    );
+    final canClaimWithLowerTrumpThanRemaining =
+        willLeadingPlayerWinAllRemainingTricks(
+          leadingPlayerCards: cs("AD QD JD TD 8D"),
+          remainingCards: cs("9D 4S 3S 2S 4H 3H 2H 4C 3C 2C"),
+          trump: Suit.diamonds,
+        );
     expect(canClaimWithLowerTrumpThanRemaining, false);
   });
 }
