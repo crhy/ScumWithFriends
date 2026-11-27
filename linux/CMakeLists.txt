@@ -29,7 +29,13 @@ endif()
 # Compilation settings that should be applied to most targets.
 function(APPLY_STANDARD_SETTINGS TARGET)
   target_compile_features(${TARGET} PUBLIC cxx_std_14)
-  target_compile_options(${TARGET} PRIVATE -Wall -Werror)
+  target_compile_options(${TARGET} PRIVATE -Wall)
+  # -Werror only for the application target: plugins (flutter_webrtc) call
+  # this same function and must not fail the build over warnings in their
+  # bundled C++ sources.
+  if("${TARGET}" STREQUAL "${BINARY_NAME}")
+    target_compile_options(${TARGET} PRIVATE -Werror)
+  endif()
   target_compile_options(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:-O3>")
   target_compile_definitions(${TARGET} PRIVATE "$<$<NOT:$<CONFIG:Debug>>:NDEBUG>")
 endfunction()
