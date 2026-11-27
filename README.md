@@ -1,6 +1,6 @@
 # Scum With Friends
 
-**Scum With Friends** is a standalone Flutter card game for 1-4 people. Friends can play together online with low-latency encrypted WebRTC voice and video chat - each friend's camera sits in their seat at the table; any empty seats are filled by the cats from Cards With Cats.
+**Scum With Friends** is a standalone Flutter card game for 1-4 people. Friends play together online with low-latency encrypted WebRTC voice and video chat - each friend's camera sits in their seat at the table; any empty seats are filled by the cats from Cards With Cats.
 
 This repository is forked from [crhy/CardsWithCats](https://github.com/crhy/CardsWithCats) and keeps its proven Scum rules engine, card art, cat art, sound effects, responsive table UI, and AI while replacing the four-game launcher with a Scum-first online experience.
 
@@ -11,67 +11,67 @@ This repository is forked from [crhy/CardsWithCats](https://github.com/crhy/Card
 - Join from Android, Linux, macOS, Windows, and eventually iOS.
 - 1-4 humans; cats automatically occupy every unfilled seat.
 - Real-time open-mic voice with mute controls, plus a small seat video per friend (camera on/off, mute/hide an opponent for you, volume), over encrypted WebRTC media.
-- No account required for the initial release.
-- No match state, card hands, or audio stored by the rendezvous server.
-- Continue playing if a guest leaves: that seat is taken over by a cat.
+- **Fully peer-to-peer: no server of ours.** Signaling rides public Nostr relays; NAT traversal uses public STUN only; there is no TURN and no account.
+- A peer IS a keypair: each install has one Nostr (secp256k1) key, stored with the app's private data.
+- A friends list: after every match each human opponent is saved locally (pubkey, name, last played). "Invite" sends an encrypted invite to their key; their app offers Join/Decline. Friends can be renamed or removed.
+- Continue playing if a guest leaves: that seat is taken over by a cat. When two peers simply cannot connect directly (their networks refuse peer-to-peer), the app says so in plain words and the host continues with a cat in that seat.
 - Keep the existing Scum rules and AI as the single rules implementation.
 
 ## Architecture at a glance
 
 ```text
-                    wss://signal.example.com
-                    +------------------------+
-                    | rendezvous / signaling |
-                    | ephemeral rooms only   |
-                    +-----------+------------+
-                                |
-                    SDP / ICE / TURN creds
-                                |
-       +------------------------+------------------------+
-       |                        |                        |
-   +---v----+               +---v----+               +---v----+
-   | Host   |<==== WebRTC ===>| Guest |<==== WebRTC ===>| Guest |
-   | seat 0 |   audio + data  | seat1 |   audio only    | seat2 |
-   +---+----+               +--------+               +--------+
-       |\
-       | \ WebRTC audio mesh to every human
-       |  \
-       |   +-------------------------------+
-       |
-       +-- authoritative ScumMatch + cat AI
-           filtered per-seat views over reliable
-           WebRTC data channels
+        public Nostr relays (nobody runs one for us)
+   +---------------------------------------------------+
+   | wss://relay.damus.io · wss://nos.lol · ... 4-6    |
+   | store-and-forward Nostr events; SDP/ICE/invites   |
+   | are NIP-44 encrypted to the recipient's pubkey -  |
+   | relays see ciphertext, never hands or media       |
+   +------------------------+--------------------------+
+                            |
+                first SDP / ICE only
+                            |
+       +--------------------+--------------------+
+       |                    |                    |
+   +--v---+             +---v---+            +---v---+
+   | Host |<== WebRTC ==>| Guest |<== WebRTC ==>| Guest |
+   |seat 0|  audio/video | seat1 |  audio etc.  | seat2 |
+   +--+---+  + game data +-------+              +-------+
+      |      \ channels per peer (ICE via public STUN only)
+      +-- authoritative ScumMatch + cat AI
+          filtered per-seat views over reliable
+          WebRTC data channels
 ```
 
-The **host device is authoritative for gameplay**. It owns the canonical `ScumMatch`, validates every command with the existing Dart rules engine, runs cat turns, and sends each human only the state they are allowed to see. The signaling service never needs a player's hand.
+The **host device is authoritative for gameplay**. It owns the canonical `ScumMatch`, validates every command with the existing Dart rules engine, runs cat turns, and sends each human only the state they are allowed to see. No relay ever sees a player's hand.
 
-Voice and seat video ride an audio+video WebRTC mesh. With at most four humans, each device has at most three peer connections, each carrying Opus voice and an optional small (320x240, <=15 fps, ~300 kbps) camera stream. A device with no camera, or with camera permission denied, is voice-only. WebRTC uses DTLS-SRTP for encrypted media; a TURN server relays encrypted packets when direct peer-to-peer connectivity is impossible. See [docs/SECURITY.md](docs/SECURITY.md) for the exact trust model and the planned application-layer E2EE hardening.
+There is no rendezvous server of ours and no TURN. WebRTC still needs SOME channel to swap the first SDP/ICE, so the app uses public Nostr relays: each install has a secp256k1 identity (one keypair, stored with the app's private data) plus a display name. Room codes map to a Nostr tag the host listens on. Ephemeral kind 20000-29999 events NIP-44 encrypted to a peer's pubkey carry SDP/ICE, roster updates and invites. STUN comes from one config file (`lib/online/network_config.dart`).
+
+Voice and seat video ride an audio+video WebRTC mesh. With at most four humans, each device has at most three peer connections, each carrying Opus voice and an optional small (320x240, <=15 fps, ~300 kbps) camera stream. A device with no camera, or with camera permission denied, is voice-only. WebRTC uses DTLS-SRTP for encrypted media; nothing relays media. See [docs/SECURITY.md](docs/SECURITY.md) for the exact trust model and the planned application-layer E2EE hardening.
 
 ## Repository layout
 
 ```text
 lib/
-  cards/                  Existing playing-card model
-  scum/                   Existing Scum rules + cat AI
-  scum_ui.dart            Existing local Scum table
+  cards/                   Existing playing-card model
+  scum/                    Existing Scum rules + cat AI
+  scum_ui.dart             Existing local Scum table
   online/
-    signaling_client.dart WebSocket rendezvous protocol
-    peer_mesh.dart        WebRTC audio+video/data mesh
-    online_call.dart      Call controls shared by the table UI
-    scum_network.dart     Host-authoritative game protocol
-    online_lobby.dart     Host/join lobby and online table
+    network_config.dart    Public Nostr relays + public STUN list (the only infra named)
+    identity.dart          One keypair + display name per install
+    friends.dart           Local friends store (pubkey, name, last played)
+    signaling_client.dart  Peer-to-peer rendezvous over Nostr relays
+    peer_mesh.dart         WebRTC audio+video/data mesh
+    online_call.dart       Call controls shared by the table UI
+    scum_network.dart      Host-authoritative game protocol
+    online_lobby.dart      Host/join lobby, online table, friends screen
 server/
-  bin/server.dart         Ephemeral Dart signaling service
-  Dockerfile
-  docker-compose.yml      Signaling + coturn
-  coturn/turnserver.conf
-  test/
+  DEPRECATED - the old Dart signaling service, kept for reference only;
+  no app code touches it (see server/README.md)
 docs/
   ARCHITECTURE.md
   PROTOCOL.md
   SECURITY.md
   ROADMAP.md
-  DEPLOYMENT.md
 ```
 
 ## Development
@@ -80,7 +80,6 @@ Requirements:
 
 - Current stable Flutter/Dart
 - Android Studio/SDK for Android builds
-- Docker + Docker Compose to run the rendezvous/TURN service locally
 
 Client:
 
@@ -91,35 +90,21 @@ flutter test
 flutter run
 ```
 
-Signaling server:
+Relay choice (optional):
 
 ```sh
-cd server
-dart pub get
-dart analyze
-dart run bin/server.dart
+flutter run --dart-define=SCUM_NOSTR_RELAYS=wss://nos.lol,wss://relay.primal.net
 ```
 
-Local server defaults to `ws://127.0.0.1:8080/ws`. Override the client URL at build/run time:
+The live public-relay test (skipped by default):
 
 ```sh
-flutter run --dart-define=SCUM_SIGNAL_URL=ws://192.168.1.10:8080/ws
+SCUM_LIVE_RELAY_TEST=1 flutter test test/p2p_signaling_test.dart --plain-name "live:"
 ```
-
-Production uses TLS:
-
-```sh
-flutter build appbundle \
-  --dart-define=SCUM_SIGNAL_URL=wss://signal.example.com/ws
-```
-
-## Server deployment
-
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md). The recommended first deployment is a small public VPS running the Dart signaling container and coturn. HTTPS/WSS can sit behind Caddy, nginx, or a Cloudflare Tunnel; TURN needs direct public UDP/TCP ports.
 
 ## Privacy
 
-The initial architecture intentionally has no user database, no call recording, and no server-side game state. Rooms are short-lived in memory. The server necessarily sees connection metadata used to introduce peers. Full details are in [docs/SECURITY.md](docs/SECURITY.md). After GitHub Pages is enabled, the store privacy-policy URL is `https://crhy.github.io/ScumWithFriends/privacy.html`.
+The architecture has no user database, no call recording, no server-side game state, and no server of ours at all. Public relays store-and-forward events; the app's SDP/ICE and invites are NIP-44 encrypted to the recipient's key, so relays see ciphertext only. The friends list lives only on your device. Full details are in [docs/PRIVACY.md](docs/PRIVACY.md) and [docs/SECURITY.md](docs/SECURITY.md). After GitHub Pages is enabled, the store privacy-policy URL is `https://crhy.github.io/ScumWithFriends/privacy.html`.
 
 ## License and credits
 

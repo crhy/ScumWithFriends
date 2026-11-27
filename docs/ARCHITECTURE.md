@@ -14,8 +14,10 @@ Benefits:
 
 - Reuses the exact rules and AI already in Cards With Cats.
 - No cloud database is needed for v0.1.
-- The service never needs to receive card hands.
-- Hosting costs are dominated by TURN bandwidth only when direct P2P fails.
+- Nobody needs to receive card hands; relays only ever see NIP-44 ciphertext.
+- No hosting at all: signaling rides public Nostr relays and ICE uses public
+  STUN only. There is deliberately no TURN; a direct connection that fails
+  is reported plainly and a cat takes that seat.
 - Offline one-human/three-cat mode remains almost unchanged.
 
 Trade-off: the host is trusted for game integrity and technically has access to all hands. This is fine for private games among friends. A future competitive mode could move authority to a server without changing the client command/view protocol.
@@ -27,37 +29,50 @@ Trade-off: the host is trusted for game integrity and technically has access to 
 - `lib/scum/scum.dart`: canonical rules model from Cards With Cats.
 - `lib/scum/scum_ai.dart`: cat decision-making.
 - `lib/scum_ui.dart`: original local table UI.
-- `lib/online/signaling_client.dart`: room and signaling WebSocket client.
+- `lib/online/network_config.dart`: the only infrastructure named in the app - a configurable list of public Nostr relays and the public STUN list. No TURN.
+- `lib/online/identity.dart`: one secp256k1 keypair + display name per install, stored with the app's private data. A peer IS its pubkey.
+- `lib/online/friends.dart`: local friends store - after every match each human opponent (pubkey, name, last played) is saved; rename/remove supported.
+- `lib/online/signaling_client.dart`: peer-to-peer rendezvous over public Nostr relays (NIP-01 transport, NIP-44 encrypted kind 20000-29999 events addressed to the recipient's pubkey).
 - `lib/online/peer_mesh.dart`: WebRTC audio+video mesh plus host-to-guest data channels. Camera streams are small (320x240, <=15 fps, ~300 kbps), and a missing/denied camera degrades that device to voice-only without crashing.
 - `lib/online/online_call.dart`: the voice+video call surface the table UI drives (`OnlineCall`); `PeerMesh` implements it, tests use a fake mesh.
 - `lib/online/scum_network.dart`: command validation, cat advancement, and privacy-filtered views.
 - `lib/online/online_lobby.dart`: host/join flow and first online game UI.
 
-### Signaling service
+### Signaling (no server of ours)
 
-A small Dart/Shelf process keeps only in-memory room membership. It accepts:
+The old Dart/Shelf signaling service under `server/` is deprecated and
+untouched by the app. The client now talks Nostr directly to a configurable
+list of public relays (publish to all, read from all):
 
-- create room
-- join room
-- relay SDP/ICE signaling
-- lock room after match starts
-- issue temporary coturn REST credentials
+- kind 20000 `join` events: tagged `#t <room code>`, containing only the
+  joining pubkey and display name - identity that is public on Nostr anyway.
+- kind 20001 ephemeral events: tagged `#p <recipient pubkey>`, content
+  NIP-44 encrypted. They carry SDP offers/answers, ICE candidates, roster
+  updates (`peer_joined` / `peer_left` / `room_closed`), room lock notices,
+  friend invites and invite responses. Relays see ciphertext only, never
+  game state or media.
 
-It does not receive game commands, game state, or media.
-
-### TURN
-
-coturn handles difficult NAT/firewall cases. It relays encrypted WebRTC packets; it is not the voice mixer. The same server can be used by all four peers.
+A room code maps to a `t` tag the host listens on; joining, welcome and the
+roster flow through the host's relay-backed subscription. There is no TURN:
+ICE uses the public STUN list in `network_config.dart`, and a peer pair that
+cannot connect directly gets a plain-words explanation plus a cat in that
+seat.
 
 ## 4. Online lifecycle
 
-1. Host connects to `wss://.../ws` and creates an ephemeral room.
-2. Server returns an 8-character room code, peer ID, ICE server list, and temporary TURN credentials.
-3. Friends join using the code.
-4. Every existing peer creates a WebRTC offer to the newcomer. This deterministic direction avoids offer glare.
+1. Host connects to the public Nostr relays with its identity keypair and
+   opens a room: a random 6-character code the host listens for as a `#t`
+   tag.
+2. The host keeps a personal inbox subscription (kind 20001, `#p` = its own
+   pubkey); ICE servers come from the local STUN config.
+3. Friends join using the code (kind 20000 `#t` tag; the host answers with
+   an encrypted welcome carrying the roster).
+4. Every existing peer creates a WebRTC offer to the newcomer, delivered as
+   NIP-44 encrypted events. This deterministic direction avoids offer glare.
 5. Every human pair obtains an audio connection, and a small seat video connection when both devices have a usable camera.
 6. The host additionally opens a reliable ordered `game` data channel to every guest.
-7. Host presses Start. Signaling room is locked to prevent mid-match joins.
+7. Host presses Start. The room is locked (encrypted notice to all members;
+   the host rejects new join hellos).
 8. Host assigns humans to seats in join order and fills remaining seats with cats.
 9. Host creates one `ScumMatch` and sends each human a filtered `OnlineScumView`.
 10. Guests send commands (`play`, `pass`, `trade`) only to the host over the data channel.
@@ -100,10 +115,12 @@ This also makes the UI simpler: the host tells the client which complete sets ar
 
 - Game data channel: ordered/reliable WebRTC default behavior.
 - Game commands are idempotency-safe enough for the initial protocol because a data channel does not duplicate messages; sequence IDs can be added when reconnect/resume lands.
-- Signaling rooms are memory-only and expire.
+- Relays store-and-forward signaling events; the app deduplicates by event id and ignores SDP/ICE older than five minutes, so replayed events from a past match cannot pollute a live one.
+- A guest that closes the app sends an encrypted goodbye; sudden relay loss (app killed) is noticed as a dead game channel, not a signaling event.
 - No matchmaking database in v0.1.
 - Guest disconnect -> cat takeover.
 - Host disconnect -> session ends in v0.1.
+- ICE failure (their network blocks peer-to-peer) -> plain-words message and a cat in that seat; never a TURN fallback.
 
 ## 8. Scale
 

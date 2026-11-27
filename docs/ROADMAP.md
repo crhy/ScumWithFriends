@@ -11,12 +11,16 @@
 - [x] Host-authoritative Scum engine.
 - [x] Per-seat filtered game state.
 - [x] Cat takeover when a guest leaves.
-- [x] Ephemeral signaling service.
-- [x] coturn REST credentials.
+- [x] ~~Ephemeral signaling service~~ replaced by fully peer-to-peer Nostr relay signaling (sw04); the old `server/` is deprecated.
+- [x] ~~coturn REST credentials~~ replaced by public STUN only; no TURN by design.
+- [x] One identity keypair per install; a peer IS its pubkey.
+- [x] Friends list saved after each match; encrypted invite / Join-Decline; rename/remove.
+- [x] Plain-words "their network blocks peer-to-peer" message with a cat in that seat.
 - [x] Basic online table/action UI.
 - [ ] Run Flutter analyzer/tests on development machine.
 - [ ] Android two-device LAN test.
-- [ ] Android two-network TURN test (Wi-Fi vs cellular).
+- [ ] Android two-network direct-P2P test (Wi-Fi vs cellular), including the no-direct-connection cat-in-seat path.
+- [ ] Friends invites delivered while the app is closed: wake/inbox design.
 - [ ] Linux <-> Android cross-platform test.
 - [ ] Polish online UI to match original physical card table.
 - [ ] App icon/store art and privacy policy.
@@ -46,7 +50,7 @@
 
 ## Later, only if wanted
 
-- Friends/accounts.
+- ~~Friends~~ shipped locally in sw04 (pubkey-based, never an account).
 - Persistent stats synced across devices.
 - Spectators.
 - Public matchmaking.

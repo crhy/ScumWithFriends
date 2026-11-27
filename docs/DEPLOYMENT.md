@@ -1,5 +1,10 @@
 # Deployment
 
+> **Deprecated (sw04).** The app no longer runs or connects to any server of
+> ours: signaling now rides public Nostr relays and ICE uses public STUN
+> only (see `lib/online/network_config.dart`). The instructions below are
+> kept only for operators who want the retired `server/` fallback.
+
 ## Recommended first production topology
 
 Use one small public Linux VPS with:

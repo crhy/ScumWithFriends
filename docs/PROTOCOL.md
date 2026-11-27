@@ -1,71 +1,59 @@
 # Protocol
 
-Protocol version: **0.1**
+Protocol version: **0.2**
 
-There are two separate channels: signaling WebSocket and WebRTC game data channel.
+There are two separate channels: the Nostr relay-backed signaling path and
+the WebRTC game data channel. Identity is a per-install secp256k1 keypair
+(Nostr/NIP-01); a peer IS its 64-char hex pubkey. There is no server of
+ours: events are published to every configured public relay and read from
+all of them.
 
-## Signaling WebSocket
+## Signaling (Nostr relays)
 
-Endpoint: `/ws`
+Standard NIP-01 relay messages (`REQ`/`EVENT`/`EOSE`). A client keeps a
+permanent inbox subscription `{"kinds":[20001], "#p":[<own pubkey>]}`.
 
-### Create
+### Kinds
 
-Client:
+- **kind 20000 - join hello (plaintext).** Tagged `["t", "<room code>"]`.
+  Content: `{"pubkey":"<joiner>","name":"Jill"}`. Only public identity data;
+  the host subscribes to `{"kinds":[20000], "#t":[<code>]}`.
+- **kind 20001 - addressed message (encrypted).** Tagged
+  `["p", "<recipient pubkey>"]`. Content is a NIP-44 v2 payload, so relays
+  see ciphertext only. Inner JSON always carries a `"type"`:
 
-```json
-{"type":"create","name":"rhY"}
-```
-
-Server:
-
-```json
-{
-  "type":"room_ready",
-  "roomCode":"7KFM2QDX",
-  "selfId":"...",
-  "hostId":"...",
-  "isHost":true,
-  "locked":false,
-  "peers":[...],
-  "iceServers":[...]
-}
-```
-
-### Join
-
-```json
-{"type":"join","roomCode":"7KFM2QDX","name":"Jill"}
-```
-
-### Membership
-
-```json
-{"type":"peer_joined","peer":{"id":"...","name":"Jill","isHost":false}}
-{"type":"peer_left","peerId":"..."}
-{"type":"room_closed","reason":"host_left"}
-```
+| type | direction | payload |
+| --- | --- | --- |
+| `welcome` | host -> joiner | `roomCode`, `hostPubkey`, `hostName`, `peers[]`, `locked` |
+| `join_error` | host -> joiner | `message` (room locked) |
+| `peer_joined` | host -> members | `peer{pubkey,name}` |
+| `peer_left` | guest -> host; host -> members | `pubkey` |
+| `room_locked` | host -> members | `locked` |
+| `room_closed` | host -> members | - |
+| `signal` | any -> any peer | `signal{...}` (SDP/ICE below) |
+| `room_invite` | host -> friend | `roomCode`, `name` |
+| `invite_response` | friend -> host | `accepted` |
 
 ### WebRTC signaling
+
+After decrypting a `signal` message it is used exactly like:
 
 ```json
 {
   "type":"signal",
-  "to":"peer-id",
+  "from":"<peer pubkey>",
   "signal":{"kind":"sdp","type":"offer","sdp":"..."}
 }
 ```
 
-Server forwards it as:
+ICE candidates use `kind: "ice"` with `candidate`, `sdpMid`, and
+`sdpMLineIndex`. SDP/ICE events older than five minutes are dropped, so
+replayed relay events cannot pollute a live match. Received events must pass
+id-hash and BIP-340 signature checks before use.
 
-```json
-{
-  "type":"signal",
-  "from":"peer-id",
-  "signal":{...}
-}
-```
-
-ICE candidates use `kind: "ice"` with `candidate`, `sdpMid`, and `sdpMLineIndex`.
+ICE configuration is STUN-only from `lib/online/network_config.dart`:
+public STUN servers, no TURN, no credentials. If direct peer-to-peer fails
+the app tells the players and seats a cat.
 
 SDP offers and answers negotiate two transceivers per peer: microphone audio
 and a small seat camera video (320x240, up to 15 fps, sender capped at
@@ -74,13 +62,14 @@ audio only and the call continues voice-only.
 
 ### Lock
 
-Host sends:
+The host sends `{"type":"room_locked","locked":true}` encrypted to every
+member and rejects further join hellos.
 
-```json
-{"type":"lock","locked":true}
-```
+### Invites
 
-After lock, new joins are rejected.
+"Invite" on the friends screen publishes a `room_invite` to that friend's
+pubkey. The friend's app shows Join/Decline when it next reads its inbox;
+Decline answers `{"type":"invite_response","accepted":false}`.
 
 ## Game data channel
 
@@ -164,6 +153,12 @@ events; they never reach the game layer. Voice activity is measured locally
 from inbound audio stats (`peer_speaking` events), not sent over the wire.
 Muting or hiding an opponent "for me", and the opponent volume slider, are
 local-only and never transmitted.
+
+## 0.2 transport note
+
+The 0.1 signaling protocol (a WebSocket rendezvous server at `/ws`, see
+`server/`) is retired; `server/README.md` marks it deprecated. The game data
+channel below is unchanged between 0.1 and 0.2.
 
 ## Next protocol revisions
 

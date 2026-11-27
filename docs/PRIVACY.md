@@ -1,30 +1,30 @@
 # Scum With Friends Privacy Policy (Draft)
 
-_Last updated: September 7, 2026_
+_Last updated: November 27, 2026_
 
 Scum With Friends is designed for private card games with friends and does not require an account in its initial release.
 
 ## Information the app uses
 
-When you host or join an online game, the service temporarily processes the display name you enter, an ephemeral room identifier, network connection information needed to connect players, and WebRTC signaling information. These are used to establish and maintain the game session.
+Scum With Friends runs no server of its own. To play online, your device connects directly to a configurable list of public Nostr relays and publishes the events described in docs/PROTOCOL.md: your display name plus your (public by design) identity key when joining a room, and NIP-44 encrypted events addressed to specific peers for everything else.
 
-The app may request microphone access so you can use real-time voice chat. Voice is carried between players using encrypted WebRTC media connections. Scum With Friends does not intentionally record or store voice conversations on its signaling service.
+The app may request microphone access so you can use real-time voice chat. Voice and video are carried between players by encrypted peer-to-peer WebRTC connections that never transit any relay. Scum With Friends does not intentionally record or store voice conversations anywhere.
 
 ## Game information
 
-The host player's device maintains the authoritative card-game state for the current room. Other players receive only the game information required for their own seat and public table state. The rendezvous/signaling service is not designed to store card hands or match histories.
+The host player's device maintains the authoritative card-game state for the current room. Other players receive only the game information required for their own seat and public table state. Card hands, moves and match history never reach a relay: relay-level signaling is encrypted to the recipient's key, and gameplay rides the peers' own WebRTC data channels.
 
 ## Retention
 
-Online room membership is kept in memory only while the room is active and expires automatically. Production infrastructure may retain limited security and operational logs for a short period. Those logs should not contain voice content, card hands, or WebRTC media payloads.
+There is no Scum With Friends database. Public Nostr relays store and forward the events your app publishes for as long as their operators keep them; those events are either public identity data (join hellos) or NIP-44 ciphertext readable only by the addressed peer. No infrastructure of ours retains logs.
 
 ## Third-party network services
 
-Internet play can use STUN and TURN services to establish connections across routers and firewalls. Those network providers may process IP addresses and connection metadata as necessary to provide connectivity. Voice media remains encrypted by WebRTC while in transit.
+Internet play uses public Nostr relays (which see your IP address and encrypted events) and public STUN servers (which see your IP address and help peers discover how to reach each other). There is no TURN service: if your network blocks direct peer-to-peer, the app tells you and a cat plays that seat. Voice media remains encrypted by WebRTC while in transit between players.
 
 ## Local data
 
-The app may store preferences, local match progress, and local statistics on your device. Removing the app or clearing its application data removes that local information, subject to operating-system backup behavior.
+Each install keeps one identity keypair and a display name, plus the friends list (each friend's pubkey, name, and when you last played) - all only on your device. Losing this data means losing your in-game identity: nobody can recover or reset your key. The app may also store preferences, local match progress, and local statistics on your device. Removing the app or clearing its application data removes that local information, subject to operating-system backup behavior.
 
 ## Children
 
