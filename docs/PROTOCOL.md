@@ -67,6 +67,11 @@ Server forwards it as:
 
 ICE candidates use `kind: "ice"` with `candidate`, `sdpMid`, and `sdpMLineIndex`.
 
+SDP offers and answers negotiate two transceivers per peer: microphone audio
+and a small seat camera video (320x240, up to 15 fps, sender capped at
+~300 kbps). A peer with no camera, or with camera permission denied, offers
+audio only and the call continues voice-only.
+
 ### Lock
 
 Host sends:
@@ -143,6 +148,22 @@ The host never trusts the client's `cards` value. It reconstructs cards and call
 ```
 
 Important: a guest never receives the canonical `ScumMatch` JSON.
+
+### Call state: peer -> peer
+
+Alongside the game commands, every peer announces its own microphone and
+camera state on the same `game` data channel whenever it changes (mute,
+camera off, leave call, device change):
+
+```json
+{"type":"call_state","peerId":"...","micOn":true,"cameraOn":false}
+```
+
+`PeerMesh` consumes these itself and surfaces them as `peer_call_state`
+events; they never reach the game layer. Voice activity is measured locally
+from inbound audio stats (`peer_speaking` events), not sent over the wire.
+Muting or hiding an opponent "for me", and the opponent volume slider, are
+local-only and never transmitted.
 
 ## Next protocol revisions
 

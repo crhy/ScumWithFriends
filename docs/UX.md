@@ -49,22 +49,42 @@ The production online screen should converge back onto the existing table presen
 - local hand across the bottom
 - three opponents around the other table edges
 - human name or cat identity at each seat
+- each human opponent's seat shows their live camera video, rounded like the
+  seat art, with their name, a muted-mic badge, and their initial/avatar
+  while their camera is off; cat seats keep the cat art
+- a small self-view in a corner with your own mic and camera toggles and a
+  speaking indicator
 - card count next to each opponent
 - President/Vice President/Vice Scum/Scum role badge after round one
-- speaking halo/meter for humans
-- muted microphone icon if a player announces mute state in the later presence protocol
+- speaking halo/meter for humans (the seat lights up while they speak)
+- muted microphone icon if a player announces mute state over the `call_state` protocol
 - current trick in the table center
 - score/round available without leaving the table
 
 The bootstrap uses legal-play buttons for the online vertical slice. This is intentional: it validates the network/rules split before the visual table is refactored to accept a remote seat model.
 
-## Voice
+## Voice and video
 
-- Open mic after permission, with echo cancellation/noise suppression/auto gain requested.
-- One-tap mute in the app bar/table chrome.
-- If mic permission is denied, game continues and the UI says voice is off.
+Calls behave like any other video chat:
+
+- Open mic and camera after permission, with echo cancellation/noise
+  suppression/auto gain requested; the camera asks for a small picture
+  (320x240 at up to 15 fps, ~300 kbps).
+- One-tap mic mute, camera on/off, and a "camera and mic off" quick toggle.
+- Leave call (and return to it) without leaving the table; leave table ends
+  the online session.
+- Tap an opponent's seat to mute them for you only, hide their video for you
+  only, or adjust their volume. Nobody else is affected.
+- Their seat shows their announced mic/camera state and lights up while they
+  speak (voice activity from inbound audio stats).
+- Switch camera (front/back on phones) and pick mic/camera/speaker where the
+  platform allows; the app remembers your devices and mic/camera defaults.
+- If camera permission is denied or the device has no camera, the call is
+  voice-only - the seat shows an avatar and the game never crashes. If mic
+  permission is denied, game continues and the UI says voice is off.
 - Never automatically record.
-- Later: push-to-talk, output selector, speaking indicators, FrameCryptor E2EE verification phrase.
+- Later: push-to-talk, speaking-indicator refinement, FrameCryptor E2EE
+  verification phrase.
 
 ## Disconnect behavior
 

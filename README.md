@@ -1,6 +1,6 @@
 # Scum With Friends
 
-**Scum With Friends** is a standalone Flutter card game for 1-4 people. Friends can play together online with low-latency encrypted WebRTC voice chat; any empty seats are filled by the cats from Cards With Cats.
+**Scum With Friends** is a standalone Flutter card game for 1-4 people. Friends can play together online with low-latency encrypted WebRTC voice and video chat - each friend's camera sits in their seat at the table; any empty seats are filled by the cats from Cards With Cats.
 
 This repository is forked from [crhy/CardsWithCats](https://github.com/crhy/CardsWithCats) and keeps its proven Scum rules engine, card art, cat art, sound effects, responsive table UI, and AI while replacing the four-game launcher with a Scum-first online experience.
 
@@ -10,7 +10,7 @@ This repository is forked from [crhy/CardsWithCats](https://github.com/crhy/Card
 - Host a private room and share a short room code with friends.
 - Join from Android, Linux, macOS, Windows, and eventually iOS.
 - 1-4 humans; cats automatically occupy every unfilled seat.
-- Real-time open-mic voice with mute controls over encrypted WebRTC media.
+- Real-time open-mic voice with mute controls, plus a small seat video per friend (camera on/off, mute/hide an opponent for you, volume), over encrypted WebRTC media.
 - No account required for the initial release.
 - No match state, card hands, or audio stored by the rendezvous server.
 - Continue playing if a guest leaves: that seat is taken over by a cat.
@@ -45,7 +45,7 @@ This repository is forked from [crhy/CardsWithCats](https://github.com/crhy/Card
 
 The **host device is authoritative for gameplay**. It owns the canonical `ScumMatch`, validates every command with the existing Dart rules engine, runs cat turns, and sends each human only the state they are allowed to see. The signaling service never needs a player's hand.
 
-Voice is an audio-only WebRTC mesh. With at most four humans, each device has at most three peer connections. WebRTC uses DTLS-SRTP for encrypted media; a TURN server relays encrypted packets when direct peer-to-peer connectivity is impossible. See [docs/SECURITY.md](docs/SECURITY.md) for the exact trust model and the planned application-layer E2EE hardening.
+Voice and seat video ride an audio+video WebRTC mesh. With at most four humans, each device has at most three peer connections, each carrying Opus voice and an optional small (320x240, <=15 fps, ~300 kbps) camera stream. A device with no camera, or with camera permission denied, is voice-only. WebRTC uses DTLS-SRTP for encrypted media; a TURN server relays encrypted packets when direct peer-to-peer connectivity is impossible. See [docs/SECURITY.md](docs/SECURITY.md) for the exact trust model and the planned application-layer E2EE hardening.
 
 ## Repository layout
 
@@ -56,7 +56,8 @@ lib/
   scum_ui.dart            Existing local Scum table
   online/
     signaling_client.dart WebSocket rendezvous protocol
-    peer_mesh.dart        WebRTC audio/data mesh
+    peer_mesh.dart        WebRTC audio+video/data mesh
+    online_call.dart      Call controls shared by the table UI
     scum_network.dart     Host-authoritative game protocol
     online_lobby.dart     Host/join lobby and online table
 server/

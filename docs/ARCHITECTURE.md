@@ -28,7 +28,8 @@ Trade-off: the host is trusted for game integrity and technically has access to 
 - `lib/scum/scum_ai.dart`: cat decision-making.
 - `lib/scum_ui.dart`: original local table UI.
 - `lib/online/signaling_client.dart`: room and signaling WebSocket client.
-- `lib/online/peer_mesh.dart`: WebRTC audio mesh plus host-to-guest data channels.
+- `lib/online/peer_mesh.dart`: WebRTC audio+video mesh plus host-to-guest data channels. Camera streams are small (320x240, <=15 fps, ~300 kbps), and a missing/denied camera degrades that device to voice-only without crashing.
+- `lib/online/online_call.dart`: the voice+video call surface the table UI drives (`OnlineCall`); `PeerMesh` implements it, tests use a fake mesh.
 - `lib/online/scum_network.dart`: command validation, cat advancement, and privacy-filtered views.
 - `lib/online/online_lobby.dart`: host/join flow and first online game UI.
 
@@ -54,7 +55,7 @@ coturn handles difficult NAT/firewall cases. It relays encrypted WebRTC packets;
 2. Server returns an 8-character room code, peer ID, ICE server list, and temporary TURN credentials.
 3. Friends join using the code.
 4. Every existing peer creates a WebRTC offer to the newcomer. This deterministic direction avoids offer glare.
-5. Every human pair obtains an audio connection.
+5. Every human pair obtains an audio connection, and a small seat video connection when both devices have a usable camera.
 6. The host additionally opens a reliable ordered `game` data channel to every guest.
 7. Host presses Start. Signaling room is locked to prevent mid-match joins.
 8. Host assigns humans to seats in join order and fills remaining seats with cats.
@@ -106,4 +107,4 @@ This also makes the UI simpler: the host tells the client which complete sets ar
 
 ## 8. Scale
 
-A four-person full mesh has six pairwise peer connections total and three outgoing audio streams per device at most. That is a good fit for Opus voice. If the product later expands beyond four people, switch voice to an SFU such as LiveKit/mediasoup while keeping gameplay on the host data channels or a dedicated game server.
+A four-person full mesh has six pairwise peer connections total and three outgoing audio streams per device at most. That is a good fit for Opus voice. Each device additionally sends at most three camera videos, each capped near 300 kbps at 320x240/15fps, which is deliberately coarse - the seat video is presence, not a broadcast. If the product later expands beyond four people, switch media to an SFU such as LiveKit/mediasoup while keeping gameplay on the host data channels or a dedicated game server.

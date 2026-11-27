@@ -2,10 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart'
+    show RTCVideoView, RTCVideoViewObjectFit;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/common_ui.dart' show catImageForIndex;
 
+import 'online_call.dart';
 import 'peer_mesh.dart';
 import 'scum_network.dart';
 import 'signaling_client.dart';
@@ -23,6 +27,11 @@ class OnlineLobbyPage extends StatefulWidget {
 }
 
 class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
+  static const _prefMicMuted = 'callMicMuted';
+  static const _prefCameraEnabled = 'callCameraEnabled';
+  static const _prefMicDevice = 'callMicDeviceId';
+  static const _prefCameraDevice = 'callCameraDeviceId';
+
   final nameController = TextEditingController();
   final codeController = TextEditingController();
 
@@ -91,11 +100,22 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
       final peerMesh = PeerMesh(signaling: client, room: ready);
       mesh = peerMesh;
 
+      // Settings remember your devices and defaults.
+      final callPrefs = await SharedPreferences.getInstance();
+      peerMesh.preferredMicDeviceId = callPrefs.getString(_prefMicDevice);
+      peerMesh.preferredCameraDeviceId = callPrefs.getString(_prefCameraDevice);
+
       // Attach mesh/game listeners before start so microphone errors or a fast
       // host game-state message cannot be lost while WebRTC initializes.
       meshSubscription = peerMesh.events.listen(_onMeshEvent);
       gameSubscription = peerMesh.gameMessages.listen(_onGameMessage);
       await peerMesh.start();
+      if (callPrefs.getBool(_prefMicMuted) == true) {
+        await peerMesh.setMuted(true);
+      }
+      if (callPrefs.getBool(_prefCameraEnabled) == false) {
+        await peerMesh.setCameraEnabled(false);
+      }
 
       if (!mounted) return;
       setState(() {
@@ -297,32 +317,90 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
           gameStarted ? 'Online Scum' : (isHost ? 'Host Game' : 'Join Friends'),
         ),
         actions: [
-          if (currentRoom != null)
-            IconButton(
-              tooltip: mesh?.muted == true
-                  ? 'Unmute microphone'
-                  : 'Mute microphone',
-              onPressed: () {
-                mesh?.toggleMuted();
-                setState(() {});
-              },
-              icon: Icon(mesh?.muted == true ? Icons.mic_off : Icons.mic),
-            ),
+          if (currentRoom != null && mesh != null) ..._callActions(mesh!),
         ],
       ),
       body: SafeArea(
         child: gameStarted && view != null
-            ? _OnlineGameBody(
+            ? OnlineGameBody(
                 view: view!,
                 roomCode: currentRoom?.roomCode ?? '',
                 gameError: gameErrorText,
                 onCommand: _sendCommand,
+                call: mesh,
+                onLeaveTable: _leaveTable,
               )
             : currentRoom == null
             ? _connectionForm()
             : _lobby(currentRoom),
       ),
     );
+  }
+
+  /// Full video-chat chrome: mic, camera, quick off, leave call, leave table.
+  List<Widget> _callActions(PeerMesh call) {
+    final left = call.callLeft;
+    final bothOff = call.micMuted && !call.cameraEnabled;
+    return [
+      IconButton(
+        key: const Key('mic_toggle'),
+        tooltip: call.micMuted ? 'Unmute microphone' : 'Mute microphone',
+        onPressed: () {
+          unawaited(call.setMuted(!call.micMuted));
+          _rememberCallDefaults(call);
+          setState(() {});
+        },
+        icon: Icon(call.micMuted ? Icons.mic_off : Icons.mic),
+      ),
+      if (call.cameraAvailable)
+        IconButton(
+          key: const Key('camera_toggle'),
+          tooltip: call.cameraEnabled ? 'Turn camera off' : 'Turn camera on',
+          onPressed: () {
+            unawaited(call.setCameraEnabled(!call.cameraEnabled));
+            _rememberCallDefaults(call);
+            setState(() {});
+          },
+          icon: Icon(call.cameraEnabled ? Icons.videocam : Icons.videocam_off),
+        ),
+      IconButton(
+        key: const Key('quick_off'),
+        tooltip: bothOff ? 'Turn camera and mic on' : 'Turn camera and mic off',
+        onPressed: () {
+          final on = bothOff;
+          unawaited(call.setMuted(!on));
+          unawaited(call.setCameraEnabled(on));
+          _rememberCallDefaults(call);
+          setState(() {});
+        },
+        icon: Icon(bothOff ? Icons.power : Icons.power_off),
+      ),
+      IconButton(
+        key: const Key('leave_call'),
+        tooltip: left ? 'Return to call' : 'Leave call',
+        onPressed: () {
+          unawaited(left ? call.rejoinCall() : call.leaveCall());
+          setState(() {});
+        },
+        icon: Icon(left ? Icons.call : Icons.call_end),
+      ),
+      IconButton(
+        key: const Key('leave_table'),
+        tooltip: 'Leave table',
+        onPressed: _leaveTable,
+        icon: const Icon(Icons.logout),
+      ),
+    ];
+  }
+
+  void _leaveTable() {
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  Future<void> _rememberCallDefaults(PeerMesh call) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_prefMicMuted, call.micMuted);
+    await prefs.setBool(_prefCameraEnabled, call.cameraEnabled);
   }
 
   Widget _connectionForm() {
@@ -518,34 +596,64 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   }
 }
 
-class _OnlineGameBody extends StatefulWidget {
+class OnlineGameBody extends StatefulWidget {
   final OnlineScumView view;
   final String roomCode;
   final String? gameError;
   final Future<void> Function(Map<String, dynamic> command) onCommand;
 
-  const _OnlineGameBody({
+  /// The live voice+video call, when the room has one.
+  final OnlineCall? call;
+
+  /// Leave table: pop the online session.
+  final VoidCallback? onLeaveTable;
+
+  const OnlineGameBody({
+    super.key,
     required this.view,
     required this.roomCode,
     required this.gameError,
     required this.onCommand,
+    this.call,
+    this.onLeaveTable,
   });
 
   @override
-  State<_OnlineGameBody> createState() => _OnlineGameBodyState();
+  State<OnlineGameBody> createState() => _OnlineGameBodyState();
 }
 
-class _OnlineGameBodyState extends State<_OnlineGameBody> {
+class _OnlineGameBodyState extends State<OnlineGameBody> {
   final Set<String> tradeSelection = {};
+  StreamSubscription<Map<String, dynamic>>? _callEvents;
 
   @override
-  void didUpdateWidget(covariant _OnlineGameBody oldWidget) {
+  void initState() {
+    super.initState();
+    _listenToCall();
+  }
+
+  void _listenToCall() {
+    _callEvents?.cancel();
+    _callEvents = widget.call?.callEvents.listen((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant OnlineGameBody oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.call, widget.call)) _listenToCall();
     if (oldWidget.view.roundsCompleted != widget.view.roundsCompleted ||
         oldWidget.view.roundStatus != widget.view.roundStatus ||
         oldWidget.view.tradeCardsRequired != widget.view.tradeCardsRequired) {
       tradeSelection.clear();
     }
+  }
+
+  @override
+  void dispose() {
+    _callEvents?.cancel();
+    super.dispose();
   }
 
   List<String> _handTokens() => widget.view.hand.isEmpty
@@ -564,7 +672,7 @@ class _OnlineGameBodyState extends State<_OnlineGameBody> {
   @override
   Widget build(BuildContext context) {
     final v = widget.view;
-    return LayoutBuilder(
+    final Widget table = LayoutBuilder(
       builder: (context, constraints) {
         return SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
@@ -610,6 +718,228 @@ class _OnlineGameBodyState extends State<_OnlineGameBody> {
         );
       },
     );
+
+    if (widget.call == null) return table;
+    return Stack(
+      children: [
+        Positioned.fill(child: table),
+        Positioned(right: 10, bottom: 10, child: _selfView()),
+      ],
+    );
+  }
+
+  Widget _avatar(String name) => CircleAvatar(
+    key: Key('seat_avatar-$name'),
+    radius: 22,
+    child: Text(
+      name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(),
+      style: const TextStyle(fontWeight: FontWeight.w800),
+    ),
+  );
+
+  /// Small self-view in a corner with the call's own toggles.
+  Widget _selfView() {
+    final call = widget.call!;
+    final renderer = call.selfRenderer;
+    final showVideo = renderer != null && call.cameraEnabled && !call.callLeft;
+    return Column(
+      key: const Key('self_view'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        ClipRRect(
+          key: const Key('self_video'),
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            width: 120,
+            height: 90,
+            child: showVideo
+                ? RTCVideoView(
+                    renderer,
+                    mirror: true,
+                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                  )
+                : _avatar(widget.view.localPlayer.name),
+          ),
+        ),
+        DecoratedBox(
+          key: const Key('self_chrome'),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(
+              bottom: Radius.circular(12),
+            ),
+            border: Border.all(
+              color: call.selfSpeaking
+                  ? Colors.green
+                  : Theme.of(context).dividerColor,
+              width: call.selfSpeaking ? 3 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                key: const Key('self_mic'),
+                tooltip: call.micMuted ? 'Unmute' : 'Mute',
+                onPressed: () => call.setMuted(!call.micMuted),
+                icon: Icon(call.micMuted ? Icons.mic_off : Icons.mic),
+              ),
+              if (call.cameraAvailable)
+                IconButton(
+                  key: const Key('self_camera'),
+                  tooltip: call.cameraEnabled ? 'Camera off' : 'Camera on',
+                  onPressed: () => call.setCameraEnabled(!call.cameraEnabled),
+                  icon: Icon(
+                    call.cameraEnabled ? Icons.videocam : Icons.videocam_off,
+                  ),
+                ),
+              if (call.cameraEnabled)
+                IconButton(
+                  key: const Key('self_switch_camera'),
+                  tooltip: 'Switch camera',
+                  onPressed: call.switchCamera,
+                  icon: const Icon(Icons.cameraswitch),
+                ),
+              IconButton(
+                key: const Key('self_quick_off'),
+                tooltip: call.micMuted && !call.cameraEnabled
+                    ? 'Turn camera and mic on'
+                    : 'Turn camera and mic off',
+                onPressed: () {
+                  final on = call.micMuted && !call.cameraEnabled;
+                  call.setMuted(!on);
+                  call.setCameraEnabled(on);
+                },
+                icon: Icon(Icons.video_call),
+              ),
+              IconButton(
+                key: const Key('self_devices'),
+                tooltip: 'Pick mic, camera or speaker',
+                onPressed: () => _deviceSheet(context),
+                icon: const Icon(Icons.tune),
+              ),
+              IconButton(
+                key: const Key('self_leave_call'),
+                tooltip: call.callLeft ? 'Return to call' : 'Leave call',
+                onPressed: () => call.callLeft
+                    ? call.rejoinCall()
+                    : call.leaveCall(),
+                icon: Icon(call.callLeft ? Icons.call : Icons.call_end),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _deviceSheet(BuildContext context) {
+    final call = widget.call!;
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => _DeviceSheet(
+        call: call,
+        onChanged: () => setState(() {}),
+        onDeviceSaved: _rememberCallDevice,
+      ),
+    );
+  }
+
+  Future<void> _rememberCallDevice(CallInputDevice device) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (device.kind == CallInputDevice.audioInput) {
+      await prefs.setString('callMicDeviceId', device.deviceId);
+    } else if (device.kind == CallInputDevice.videoInput) {
+      await prefs.setString('callCameraDeviceId', device.deviceId);
+    }
+  }
+
+  Widget _seatLead(OnlineScumView v, int i) {
+    final seat = v.seats[i];
+    if (seat.isCat) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: Image.asset(
+          catImageForIndex(seat.catImageIndex),
+          width: 40,
+          height: 40,
+          fit: BoxFit.cover,
+        ),
+      );
+    }
+    final call = widget.call;
+    final peerId = seat.peerId;
+    if (call == null || peerId == null || i == v.localSeat) {
+      return _avatar(seat.name);
+    }
+
+    final state = call.stateFor(peerId);
+    final renderer = call.videoRendererFor(peerId);
+    final showVideo = renderer != null && state.cameraOn;
+    return SizedBox(
+      key: Key('seat_video-$peerId'),
+      width: 48,
+      height: 48,
+      child: Stack(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: showVideo
+                  ? RTCVideoView(
+                      renderer,
+                      objectFit:
+                          RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                    )
+                  : _avatar(seat.name),
+            ),
+          ),
+          if (state.speaking)
+            Container(
+              key: Key('seat_speaking-$peerId'),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.green, width: 3),
+              ),
+            ),
+          if (!state.micOn)
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: Icon(
+                key: Key('seat_micoff-$peerId'),
+                Icons.mic_off,
+                size: 16,
+              ),
+            ),
+          if (state.mutedForYou)
+            Positioned(
+              left: 0,
+              bottom: 0,
+              child: Icon(
+                key: Key('seat_mutedforyou-$peerId'),
+                Icons.volume_off,
+                size: 16,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _peerSheet(OnlineSeat seat, String peerId) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => _PeerSheet(
+        call: widget.call!,
+        peerId: peerId,
+        name: seat.name,
+        onChanged: () => setState(() {}),
+      ),
+    );
   }
 
   Widget _scoreboard(OnlineScumView v) {
@@ -621,7 +951,11 @@ class _OnlineGameBodyState extends State<_OnlineGameBody> {
             for (var i = 0; i < v.seats.length; i++)
               ListTile(
                 dense: true,
-                leading: Icon(v.seats[i].isCat ? Icons.pets : Icons.person),
+                key: Key('seat-${v.seats[i].peerId ?? 'cat-$i'}'),
+                onTap: !v.seats[i].isCat && v.seats[i].peerId != null && i != v.localSeat && widget.call != null
+                    ? () => _peerSheet(v.seats[i], v.seats[i].peerId!)
+                    : null,
+                leading: _seatLead(v, i),
                 title: Text(
                   '${v.seats[i].name}${i == v.localSeat ? ' (you)' : ''}',
                   style: TextStyle(
@@ -875,6 +1209,202 @@ class _OnlineGameBodyState extends State<_OnlineGameBody> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Tap an opponent's seat: video-call controls for that one seat.
+class _PeerSheet extends StatefulWidget {
+  final OnlineCall call;
+  final String peerId;
+  final String name;
+  final VoidCallback onChanged;
+
+  const _PeerSheet({
+    required this.call,
+    required this.peerId,
+    required this.name,
+    required this.onChanged,
+  });
+
+  @override
+  State<_PeerSheet> createState() => _PeerSheetState();
+}
+
+class _PeerSheetState extends State<_PeerSheet> {
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.call.stateFor(widget.peerId);
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            widget.name,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+          ),
+          Text(
+            [
+              if (!state.micOn) 'Muted',
+              if (!state.cameraOn) 'Camera off',
+              if (state.speaking) 'Speaking',
+            ].join(' - '),
+          ),
+          SwitchListTile(
+            key: Key('peer_mute_for_you-${widget.peerId}'),
+            title: const Text('Mute them for me'),
+            value: state.mutedForYou,
+            onChanged: (value) {
+              widget.call.setPeerMutedForYou(widget.peerId, value);
+              setState(() {});
+              widget.onChanged();
+            },
+          ),
+          SwitchListTile(
+            key: Key('peer_hide_video-${widget.peerId}'),
+            title: const Text('Hide their video for me'),
+            value: state.videoHiddenForYou,
+            onChanged: (value) {
+              widget.call.setPeerVideoHiddenForYou(widget.peerId, value);
+              setState(() {});
+              widget.onChanged();
+            },
+          ),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Icon(Icons.volume_down),
+              Expanded(
+                child: Slider(
+                  key: Key('peer_volume-${widget.peerId}'),
+                  value: state.volume,
+                  onChanged: (value) {
+                    widget.call.setPeerVolume(widget.peerId, value);
+                    setState(() {});
+                    widget.onChanged();
+                  },
+                ),
+              ),
+              const Icon(Icons.volume_up),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Pick mic / camera / speaker where the platform allows.
+class _DeviceSheet extends StatefulWidget {
+  final OnlineCall call;
+  final VoidCallback onChanged;
+  final Future<void> Function(CallInputDevice device) onDeviceSaved;
+
+  const _DeviceSheet({
+    required this.call,
+    required this.onChanged,
+    required this.onDeviceSaved,
+  });
+
+  @override
+  State<_DeviceSheet> createState() => _DeviceSheetState();
+}
+
+class _DeviceSheetState extends State<_DeviceSheet> {
+  List<CallInputDevice>? _devices;
+  String? _note;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final devices = await widget.call.listDevices();
+    if (!mounted) return;
+    setState(() {
+      _devices = devices;
+    });
+  }
+
+  List<CallInputDevice> _ofKind(String kind) =>
+      (_devices ?? const <CallInputDevice>[]).where((d) => d.kind == kind).toList();
+
+  Future<void> _select(CallInputDevice device) async {
+    final ok = await widget.call.selectDevice(device);
+    if (!mounted) return;
+    setState(() {
+      _note = ok ? null : 'This device cannot be switched on this platform.';
+    });
+    if (ok) {
+      await widget.onDeviceSaved(device);
+      widget.onChanged();
+    }
+  }
+
+  Widget _dropdown(String kind, String label, String key) {
+    final options = _ofKind(kind);
+    if (options.length < 2) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+          DropdownButtonFormField<CallInputDevice>(
+            key: Key(key),
+            items: [
+              for (final device in options)
+                DropdownMenuItem(
+                  value: device,
+                  child: Text(device.label.isEmpty ? device.deviceId : device.label),
+                ),
+            ],
+            onChanged: (device) {
+              if (device != null) _select(device);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_devices == null) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: CircularProgressIndicator(),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Devices',
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900),
+          ),
+          _dropdown(CallInputDevice.audioInput, 'Microphone', 'device_mic'),
+          _dropdown(CallInputDevice.videoInput, 'Camera', 'device_camera'),
+          _dropdown(CallInputDevice.audioOutput, 'Speaker', 'device_speaker'),
+          SwitchListTile(
+            key: const Key('speakerphone'),
+            title: const Text('Speaker'),
+            value: false,
+            onChanged: (value) {
+              widget.call.setSpeakerphone(value);
+              widget.onChanged();
+            },
+          ),
+          if (_note != null) Text(_note!),
+        ],
       ),
     );
   }
