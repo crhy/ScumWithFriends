@@ -173,6 +173,9 @@ List<List<PlayingCard>> legalSetsForHand(
 bool isValidPlay(
     List<PlayingCard> hand, List<PlayingCard> selected, ScumTrick? currentTrick) {
   if (selected.isEmpty || selected.length > 4) return false;
+  // The player must actually hold the cards they play. Without this a peer
+  // could "play" cards it does not own and silently desync the hand.
+  if (!selected.every((c) => hand.contains(c))) return false;
   final rank = selected[0].rank;
   if (selected.any((c) => c.rank != rank)) return false;
   final countOfRank = hand.where((c) => c.rank == rank).length;
