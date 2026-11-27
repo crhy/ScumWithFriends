@@ -333,18 +333,7 @@ class RendezvousService {
   }
 }
 
-Future<void> main() async {
-  final address = Platform.environment['BIND_ADDRESS'] ?? '0.0.0.0';
-  final port = int.tryParse(Platform.environment['PORT'] ?? '') ?? 8080;
-  final turnHost = Platform.environment['TURN_HOST'];
-  final turnSecret = Platform.environment['TURN_SHARED_SECRET'];
-  final turnTtl =
-      int.tryParse(Platform.environment['TURN_TTL_SECONDS'] ?? '') ?? 3600;
-
-  final service = RendezvousService(
-    TurnConfig(host: turnHost, secret: turnSecret, ttlSeconds: turnTtl),
-  );
-
+Router buildRouter(RendezvousService service) {
   final router = Router();
   router.get('/health', (Request request) {
     return Response.ok(
@@ -359,12 +348,35 @@ Future<void> main() async {
       pingInterval: const Duration(seconds: 25),
     ),
   );
+  return router;
+}
 
+Future<HttpServer> startServer(
+  RendezvousService service, {
+  String address = '0.0.0.0',
+  int port = 8080,
+}) async {
   final handler = Pipeline()
       .addMiddleware(logRequests())
-      .addHandler(router.call);
+      .addHandler(buildRouter(service).call);
   final server = await shelf_io.serve(handler, address, port);
   server.autoCompress = true;
+  return server;
+}
+
+Future<void> main() async {
+  final address = Platform.environment['BIND_ADDRESS'] ?? '0.0.0.0';
+  final port = int.tryParse(Platform.environment['PORT'] ?? '') ?? 8080;
+  final turnHost = Platform.environment['TURN_HOST'];
+  final turnSecret = Platform.environment['TURN_SHARED_SECRET'];
+  final turnTtl =
+      int.tryParse(Platform.environment['TURN_TTL_SECONDS'] ?? '') ?? 3600;
+
+  final service = RendezvousService(
+    TurnConfig(host: turnHost, secret: turnSecret, ttlSeconds: turnTtl),
+  );
+
+  final server = await startServer(service, address: address, port: port);
 
   Timer.periodic(const Duration(minutes: 15), (_) {
     service.expireOldRooms(const Duration(hours: 4));
