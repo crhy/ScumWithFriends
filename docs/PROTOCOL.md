@@ -18,6 +18,10 @@ permanent inbox subscription `{"kinds":[20001], "#p":[<own pubkey>]}`.
 - **kind 20000 - join hello (plaintext).** Tagged `["t", "<room code>"]`.
   Content: `{"pubkey":"<joiner>","name":"Jill"}`. Only public identity data;
   the host subscribes to `{"kinds":[20000], "#t":[<code>]}`.
+- **kind 20002 - discover seek (plaintext, ephemeral).** Tagged
+  `["t", "swf-discover-v1"]`. Content:
+  `{"v":2,"name":"Ana","seats":4}`, signed and re-signed (heartbeat) by the
+  seeker's own identity key. See `Discover` below.
 - **kind 20001 - addressed message (encrypted).** Tagged
   `["p", "<recipient pubkey>"]`. Content is a NIP-44 v2 payload, so relays
   see ciphertext only. Inner JSON always carries a `"type"`:
@@ -64,6 +68,26 @@ audio only and the call continues voice-only.
 
 The host sends `{"type":"room_locked","locked":true}` encrypted to every
 member and rejects further join hellos.
+
+### Discover (sw05)
+
+"Discover" starts a game with 1-3 random strangers without any coordinator
+and no server of ours (see `lib/online/discover.dart`):
+
+- Every seeker publishes a signed, ephemeral kind 20002 seek on the fixed
+  tag `swf-discover-v1` to every configured relay, refreshing it by
+  heartbeat. Seekers not seen in the last ~30 seconds are treated as gone;
+  a seeker whose `v` differs from our protocol version is ignored
+  completely.
+- Matching is deterministic: among seekers seen in the last ~30 seconds the
+  lowest pubkey hosts (kind 20000 room as usual) and invites the next 1-3
+  seekers, oldest seek first, as encrypted `room_invite` messages.
+  Everyone else waits for that invite and joins; a lone seeker starts with
+  cats after a short wait.
+- Strangers are never added to Friends automatically: the table exit asks
+  "Add <name> as a friend?" per player.
+- In Discover games the camera starts off (mic on); each player turns their
+  camera on themselves.
 
 ### Invites
 
@@ -162,7 +186,8 @@ channel below is unchanged between 0.1 and 0.2.
 
 ## Next protocol revisions
 
-- `protocolVersion` field and compatibility rejection.
+- `protocolVersion` field and compatibility rejection (Discover seeks
+  carry `v` and reject mismatches since sw05; room join/messages next).
 - monotonic command/state sequence numbers.
 - reconnect token and grace period.
 - host migration snapshot handoff.

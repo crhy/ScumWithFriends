@@ -15,8 +15,9 @@ Scum With Friends should feel like the friendly physical card table from Cards W
 Primary choices, in order:
 
 1. **Play with Cats** - instant local game.
-2. **Host Game** - create private room.
-3. **Join Friends** - enter invite code.
+2. **Discover** - start a game with 1-3 random strangers.
+3. **Host Game** - create private room.
+4. **Join Friends** - enter invite code.
 
 Do not require login before any of these.
 
@@ -31,6 +32,19 @@ Do not require login before any of these.
 5. Microphone status/mute control.
 6. Start immediately with any number of humans from 1-4.
 7. Lock the room at start.
+
+## Discover flow
+
+1. Tap Discover (name is the saved display name, no login).
+2. Searching screen: how many players were found and a Cancel button.
+3. Among seekers seen in the last ~30 s the lowest pubkey hosts and
+   invites the next 1-3 (oldest first); everyone else waits or joins.
+   No coordinator, no server of ours.
+4. A lone seeker starts with cats after a short wait (or is offered
+   "Play with cats" right away).
+5. Camera starts off, mic on; each player turns their camera on themselves.
+6. After a match every stranger is asked about, one at a time: "Add <name>
+   as a friend?" Strangers are never added automatically.
 
 ## Join flow
 

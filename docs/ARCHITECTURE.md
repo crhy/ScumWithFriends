@@ -36,7 +36,12 @@ Trade-off: the host is trusted for game integrity and technically has access to 
 - `lib/online/peer_mesh.dart`: WebRTC audio+video mesh plus host-to-guest data channels. Camera streams are small (320x240, <=15 fps, ~300 kbps), and a missing/denied camera degrades that device to voice-only without crashing.
 - `lib/online/online_call.dart`: the voice+video call surface the table UI drives (`OnlineCall`); `PeerMesh` implements it, tests use a fake mesh.
 - `lib/online/scum_network.dart`: command validation, cat advancement, and privacy-filtered views.
-- `lib/online/online_lobby.dart`: host/join flow and first online game UI.
+- `lib/online/online_lobby.dart`: host/join flow and first online game UI;
+  also takes over Discover matches (handoff of the session's signaling
+  client and room) and asks "Add as a friend?" per stranger after them.
+- `lib/online/discover.dart`: Discover matchmaking with 1-3 random
+  strangers: signed kind 20002 seeks on a fixed tag, heartbeat freshness,
+  deterministic lowest-pubkey hosting, protocol-version rejection.
 
 ### Signaling (no server of ours)
 
@@ -51,6 +56,10 @@ list of public relays (publish to all, read from all):
   updates (`peer_joined` / `peer_left` / `room_closed`), room lock notices,
   friend invites and invite responses. Relays see ciphertext only, never
   game state or media.
+
+- kind 20002 `discover seek` events: tagged `#t swf-discover-v1`, public
+  by design (name + pubkey), signed by the seeker; the deterministic
+  lowest-pubkey rule needs no coordinator and no matchmaking database.
 
 A room code maps to a `t` tag the host listens on; joining, welcome and the
 roster flow through the host's relay-backed subscription. There is no TURN:
@@ -117,7 +126,8 @@ This also makes the UI simpler: the host tells the client which complete sets ar
 - Game commands are idempotency-safe enough for the initial protocol because a data channel does not duplicate messages; sequence IDs can be added when reconnect/resume lands.
 - Relays store-and-forward signaling events; the app deduplicates by event id and ignores SDP/ICE older than five minutes, so replayed events from a past match cannot pollute a live one.
 - A guest that closes the app sends an encrypted goodbye; sudden relay loss (app killed) is noticed as a dead game channel, not a signaling event.
-- No matchmaking database in v0.1.
+- No matchmaking database at all: Discover (sw05) matches strangers with
+  deterministic pubkey election over the relays it already reads.
 - Guest disconnect -> cat takeover.
 - Host disconnect -> session ends in v0.1.
 - ICE failure (their network blocks peer-to-peer) -> plain-words message and a cat in that seat; never a TURN fallback.

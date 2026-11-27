@@ -15,6 +15,10 @@
 - [x] ~~coturn REST credentials~~ replaced by public STUN only; no TURN by design.
 - [x] One identity keypair per install; a peer IS its pubkey.
 - [x] Friends list saved after each match; encrypted invite / Join-Decline; rename/remove.
+- [x] Discover: start a game with 1-3 random strangers (sw05) - signed
+  kind 20002 seeks on a fixed Nostr tag, deterministic lowest-pubkey
+  hosting, cats for empty seats, camera off at start, strangers never
+  auto-added as friends.
 - [x] Plain-words "their network blocks peer-to-peer" message with a cat in that seat.
 - [x] Basic online table/action UI.
 - [ ] Run Flutter analyzer/tests on development machine.
@@ -53,8 +57,8 @@
 - ~~Friends~~ shipped locally in sw04 (pubkey-based, never an account).
 - Persistent stats synced across devices.
 - Spectators.
-- Public matchmaking.
+- ~~Public matchmaking~~ shipped in sw05 as Discover (no server of ours).
 - Ranked server-authoritative mode.
 - Text chat/reactions.
 
-Public matchmaking changes the moderation and anti-cheat requirements substantially and should not be mixed into the private-friends MVP.
+Public matchmaking changes the moderation and anti-cheat requirements substantially. rhY asked for it anyway (2026-11-27); sw05's Discover keeps it light: seeks are ephemeral and signed, strangers are never auto-friended, and the camera starts off in Discover games.
