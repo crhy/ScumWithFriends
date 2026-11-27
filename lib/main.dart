@@ -7,7 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'common_ui.dart';
+import 'online/discover.dart';
+import 'online/identity.dart';
 import 'online/online_lobby.dart';
+import 'online/signaling_client.dart';
 import 'scum/scum.dart';
 import 'scum_ui.dart';
 import 'soundeffects.dart';
@@ -99,6 +102,16 @@ class HomePage extends StatelessWidget {
                           onPressed: () => Navigator.of(context).push(
                             MaterialPageRoute(
                               builder: (_) => const LocalScumPage(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        _MenuButton(
+                          icon: Icons.explore,
+                          label: 'Discover',
+                          onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => DiscoverPage(),
                             ),
                           ),
                         ),
@@ -283,6 +296,149 @@ class _LocalScumPageState extends State<LocalScumPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Discover: a searching screen for starting a game with 1-3 random
+/// strangers. On a match the lobby takes over the signaling client and room.
+class DiscoverPage extends StatefulWidget {
+  final Future<DiscoverSession> Function() sessionFactory;
+
+  DiscoverPage({
+    super.key,
+    Future<DiscoverSession> Function()? sessionFactory,
+  }) : sessionFactory = sessionFactory ?? _defaultSession;
+
+  static Future<DiscoverSession> _defaultSession() async {
+    final identity = await ScumIdentity.loadOrCreate();
+    return DiscoverSession(
+      signaling: SignalingClient(identity: identity),
+      displayName: identity.displayName,
+    );
+  }
+
+  @override
+  State<DiscoverPage> createState() => _DiscoverPageState();
+}
+
+class _DiscoverPageState extends State<DiscoverPage> {
+  DiscoverSession? session;
+  int playersFound = 0;
+  String? errorText;
+  bool handedOff = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_start());
+  }
+
+  Future<void> _start() async {
+    try {
+      final next = await widget.sessionFactory();
+      if (!mounted) {
+        await next.cancel();
+        await next.close();
+        return;
+      }
+      session = next;
+      next.status.listen((status) {
+        if (mounted) setState(() => playersFound = status.playersFound);
+      });
+      next.outcome.then(_onOutcome, onError: (Object error) {
+        if (error is DiscoverCancelledException) return;
+        if (mounted) {
+          setState(() => errorText = 'Could not find a game: $error');
+        }
+      });
+      await next.start();
+    } catch (error) {
+      if (mounted) setState(() => errorText = 'Could not search: $error');
+    }
+  }
+
+  void _onOutcome(DiscoverOutcome outcome) {
+    if (!mounted) return;
+    handedOff = true;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => OnlineLobbyPage.discover(discover: outcome),
+      ),
+    );
+  }
+
+  void _cancel() {
+    unawaited(session?.cancel());
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  @override
+  void dispose() {
+    final ending = session;
+    if (ending != null) {
+      unawaited(ending.cancel());
+      unawaited(ending.close());
+      // The lobby owns the client once a match is handed off.
+      if (!handedOff) unawaited(ending.signaling.close());
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Discover')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Card(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.explore, size: 54),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Searching for a game...',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    playersFound == 0
+                        ? 'No players found yet.'
+                        : '$playersFound player${playersFound == 1 ? '' : 's'} found',
+                    key: const Key('discover_found'),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'The lowest-numbered player who finds a game hosts it.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  if (errorText != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      errorText!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  OutlinedButton(
+                    key: const Key('discover_cancel'),
+                    onPressed: _cancel,
+                    child: const Text('Cancel'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:scum_with_friends/cards/card.dart';
 import 'package:scum_with_friends/common_ui.dart' show catImageForIndex;
 
+import 'discover.dart';
 import 'friends.dart';
 import 'identity.dart';
 import 'online_call.dart';
@@ -21,8 +22,20 @@ enum OnlineLobbyMode { host, join }
 class OnlineLobbyPage extends StatefulWidget {
   final OnlineLobbyMode mode;
 
-  const OnlineLobbyPage.host({super.key}) : mode = OnlineLobbyMode.host;
-  const OnlineLobbyPage.join({super.key}) : mode = OnlineLobbyMode.join;
+  /// A Discover match hands us its signaling client and room; the lobby
+  /// starts connected instead of asking for a room code.
+  final DiscoverOutcome? discover;
+
+  const OnlineLobbyPage.host({super.key})
+    : mode = OnlineLobbyMode.host,
+      discover = null;
+  const OnlineLobbyPage.join({super.key})
+    : mode = OnlineLobbyMode.join,
+      discover = null;
+
+  OnlineLobbyPage.discover({super.key, required DiscoverOutcome discover})
+    : mode = discover.isHost ? OnlineLobbyMode.host : OnlineLobbyMode.join,
+      discover = discover;
 
   @override
   State<OnlineLobbyPage> createState() => _OnlineLobbyPageState();
@@ -33,6 +46,11 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   static const _prefCameraEnabled = 'callCameraEnabled';
   static const _prefMicDevice = 'callMicDeviceId';
   static const _prefCameraDevice = 'callCameraDeviceId';
+
+  /// rhY can flip the Discover camera-off default by setting this pref true.
+  static const _prefDiscoverCameraEnabled = 'discoverCameraEnabled';
+
+  bool get _discoverMode => widget.discover != null;
 
   final nameController = TextEditingController();
   final codeController = TextEditingController();
@@ -70,6 +88,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   void initState() {
     super.initState();
     _loadName();
+    if (widget.discover != null) unawaited(_connect());
   }
 
   Future<void> _loadName() async {
@@ -81,13 +100,15 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   Future<void> _connect() async {
     if (connecting || room != null) return;
     final name = nameController.text.trim();
-    if (name.isEmpty) {
-      setState(() => errorText = 'Enter your name first.');
-      return;
-    }
-    if (!isHost && normalizeRoomCode(codeController.text).length < 6) {
-      setState(() => errorText = 'Enter the room code from your friend.');
-      return;
+    if (!_discoverMode) {
+      if (name.isEmpty) {
+        setState(() => errorText = 'Enter your name first.');
+        return;
+      }
+      if (!isHost && normalizeRoomCode(codeController.text).length < 6) {
+        setState(() => errorText = 'Enter the room code from your friend.');
+        return;
+      }
     }
 
     setState(() {
@@ -97,21 +118,29 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('onlineDisplayName', name);
+      if (name.isNotEmpty) await prefs.setString('onlineDisplayName', name);
 
       // Fully peer-to-peer: our install's Nostr keypair is our identity,
       // signaling rides public relays, and STUN comes from one config file.
-      final identity = await ScumIdentity.loadOrCreate();
-      final client = SignalingClient(identity: identity);
-      signaling = client;
-      final ready = isHost
-          ? await client.createRoom(displayName: name)
-          : await client.joinRoom(
-              roomCode: codeController.text,
-              displayName: name,
-            );
+      final RoomReady ready;
+      if (_discoverMode) {
+        // Matched by Discover: the signaling client and the room already
+        // exist; the lobby just takes them over.
+        signaling = widget.discover!.signaling;
+        ready = widget.discover!.room;
+      } else {
+        final identity = await ScumIdentity.loadOrCreate();
+        final client = SignalingClient(identity: identity);
+        signaling = client;
+        ready = isHost
+            ? await client.createRoom(displayName: name)
+            : await client.joinRoom(
+                roomCode: codeController.text,
+                displayName: name,
+              );
+      }
 
-      final peerMesh = PeerMesh(signaling: client, room: ready);
+      final peerMesh = PeerMesh(signaling: signaling!, room: ready);
       mesh = peerMesh;
 
       // Settings remember your devices and defaults.
@@ -128,6 +157,13 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         await peerMesh.setMuted(true);
       }
       if (callPrefs.getBool(_prefCameraEnabled) == false) {
+        await peerMesh.setCameraEnabled(false);
+      }
+      if (_discoverMode &&
+          callPrefs.getBool(_prefDiscoverCameraEnabled) != true) {
+        // Discover games start mic-on, camera-off: each player turns
+        // their camera on themselves. rhY can flip this default by
+        // setting the 'discoverCameraEnabled' pref to true.
         await peerMesh.setCameraEnabled(false);
       }
 
@@ -338,6 +374,9 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   /// After a match, every human opponent is saved to the local friends
   /// store: pubkey, name, last played.
   Future<void> _rememberFriend(String peerId) async {
+    // Strangers from a Discover match are never auto-added: the table
+    // exit asks "Add <name> as a friend?" for each one instead.
+    if (_discoverMode) return;
     final name = _matchHumans.remove(peerId);
     if (name == null) return;
     final store = await FriendsStore.open();
@@ -526,7 +565,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     meshSubscription?.cancel();
     gameSubscription?.cancel();
     hostViewSubscription?.cancel();
-    unawaited(_rememberAllFriends());
+    if (!_discoverMode) unawaited(_rememberAllFriends());
     hostGame?.close();
     mesh?.close();
     signaling?.close();
@@ -539,7 +578,11 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          gameStarted ? 'Online Scum' : (isHost ? 'Host Game' : 'Join Friends'),
+          gameStarted
+              ? 'Online Scum'
+              : (widget.discover != null
+                  ? 'Discover Game'
+                  : (isHost ? 'Host Game' : 'Join Friends')),
         ),
         actions: [
           if (currentRoom != null && mesh != null) ..._callActions(mesh!),
@@ -624,8 +667,45 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     ];
   }
 
-  void _leaveTable() {
+  Future<void> _leaveTable() async {
+    if (_discoverMode) await _offerAddStrangers();
     if (mounted) Navigator.of(context).maybePop();
+  }
+
+  /// After a Discover match, per player: "Add <name> as a friend?"
+  /// Strangers are never added to Friends automatically.
+  Future<void> _offerAddStrangers() async {
+    final selfId = room?.selfId;
+    for (final entry in List.of(_matchHumans.entries)) {
+      if (entry.key == selfId) continue;
+      if (!mounted) return;
+      final add = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text('Add ${entry.value} as a friend?'),
+          content: const Text(
+            'You just played with this stranger. Friends stay on this '
+            'device: nobody can add you.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('No'),
+            ),
+            FilledButton(
+              key: Key('add_friend_${entry.key}'),
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Add'),
+            ),
+          ],
+        ),
+      );
+      if (add == true) {
+        final store = await FriendsStore.open();
+        await store.recordMatch(pubkey: entry.key, name: entry.value);
+      }
+      _matchHumans.remove(entry.key);
+    }
   }
 
   Future<void> _rememberCallDefaults(PeerMesh call) async {

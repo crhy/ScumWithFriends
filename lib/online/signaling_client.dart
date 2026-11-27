@@ -126,6 +126,9 @@ class SignalingException implements Exception {
 class SignalingClient {
   static const joinKind = 20000;
   static const messageKind = 20001;
+  /// Discover seek event (see `discover.dart`): ephemeral, signed, public.
+  static const discoverKind = 20002;
+  static const discoverTag = 'swf-discover-v1';
 
   final ScumIdentity identity;
   final List<String> relays;
@@ -309,6 +312,32 @@ class SignalingClient {
     'accepted': accepted,
   });
 
+  /// Opens an extra subscription for the shared Discover feed (kind 20002,
+  /// fixed `t` tag). Idempotent; events arrive as `discover_seek`.
+  void subscribeDiscover() {
+    final filter = {
+      'kinds': [discoverKind],
+      '#t': [discoverTag],
+      'limit': 100,
+    };
+    final subId = 'swf-discover-${ScumIdentity.randomRoomCode()}';
+    _inboxSubs.add(subId);
+    for (final link in _links) {
+      link.send(jsonEncode(['REQ', subId, filter]));
+    }
+  }
+
+  /// Publishes one signed Discover seek event (the signature IS the proof
+  /// of liveness: whoever wants a game signs it with their identity key).
+  void publishDiscoverSeek(Map<String, dynamic> payload) {
+    send(
+      jsonEncode([
+        'EVENT',
+        _signed(discoverKind, {'t': discoverTag}, jsonEncode(payload)),
+      ]),
+    );
+  }
+
   void send(String rawJson) {
     if (_links.isEmpty) {
       throw StateError('SignalingClient is not connected.');
@@ -419,6 +448,20 @@ class SignalingClient {
     if (kind == messageKind) {
       _handleInboxMessage(pubkey, createdAtSeconds, content);
       return;
+    }
+    if (kind == discoverKind) {
+      Map<String, dynamic> seek;
+      try {
+        seek = _map(jsonDecode(content));
+      } catch (_) {
+        return; // A seek we cannot parse is not a seeker.
+      }
+      _dispatchEvent({
+        'type': 'discover_seek',
+        'from': pubkey,
+        'createdAt': createdAtSeconds,
+        'seek': seek,
+      });
     }
   }
 
