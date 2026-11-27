@@ -265,6 +265,14 @@ class PeerMesh implements ScumTransport, OnlineCall {
       });
     };
 
+    // STUN-only ICE (no TURN on purpose): when two peers cannot connect
+    // directly, say so in plain words instead of relaying their media.
+    pc.onIceConnectionState = (state) {
+      if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
+        _emit({'type': 'ice_failed', 'peerId': peerId});
+      }
+    };
+
     pc.onDataChannel = (channel) {
       if (channel.label == 'game') {
         _attachGameChannel(peerId, channel);

@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:scum_with_friends/cards/card.dart';
 import 'package:scum_with_friends/common_ui.dart' show catImageForIndex;
 
+import 'friends.dart';
+import 'identity.dart';
 import 'online_call.dart';
 import 'peer_mesh.dart';
 import 'scum_network.dart';
@@ -44,6 +46,15 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
 
   List<SignalingPeer> peers = [];
   final Set<String> gameChannelReadyPeers = {};
+
+  /// Humans in this room (id -> name); every one is saved to the local
+  /// friends store once the match is over.
+  final Map<String, String> _matchHumans = {};
+
+  /// Peers whose direct peer-to-peer connection failed (no TURN, by
+  /// design): they get a plain-words message and a cat in their seat.
+  final Set<String> _p2pBlocked = {};
+
   ScumNetworkHost? hostGame;
   OnlineScumView? view;
 
@@ -88,7 +99,10 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('onlineDisplayName', name);
 
-      final client = SignalingClient();
+      // Fully peer-to-peer: our install's Nostr keypair is our identity,
+      // signaling rides public relays, and STUN comes from one config file.
+      final identity = await ScumIdentity.loadOrCreate();
+      final client = SignalingClient(identity: identity);
       signaling = client;
       final ready = isHost
           ? await client.createRoom(displayName: name)
@@ -155,9 +169,37 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
           peers.removeWhere((p) => p.id == peerId);
           gameChannelReadyPeers.remove(peerId);
         });
+        _rememberFriend(peerId);
         if (isHost && gameStarted) {
           unawaited(hostGame?.replaceDisconnectedPeerWithCat(peerId));
         }
+        break;
+      case 'ice_failed':
+        final peerId = event['peerId'] as String;
+        String? seenName;
+        for (final p in peers) {
+          if (p.id == peerId) {
+            seenName = p.name;
+            break;
+          }
+        }
+        final name = _matchHumans[peerId] ?? seenName ?? 'your friend';
+        setState(() {
+          _p2pBlocked.add(peerId);
+          errorText =
+              "Couldn't connect to $name directly - their network blocks "
+              'peer-to-peer. A cat can take that seat.';
+        });
+        if (isHost && gameStarted) {
+          unawaited(hostGame?.replaceDisconnectedPeerWithCat(peerId));
+        }
+        break;
+      case 'room_invite':
+        _offerInvite(
+          event['from'] as String,
+          event['name'] as String? ?? 'A friend',
+          event['roomCode'] as String? ?? '',
+        );
         break;
       case 'room_closed':
         setState(() {
@@ -230,7 +272,8 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     if (!isHost || room == null) return false;
     final guestIds = peers
         .where((peer) => peer.id != room!.selfId)
-        .map((peer) => peer.id);
+        .map((peer) => peer.id)
+        .where((id) => !_p2pBlocked.contains(id));
     return guestIds.every(gameChannelReadyPeers.contains);
   }
 
@@ -248,8 +291,15 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
       ...peers.where((p) => p.id == room!.hostId),
       ...peers.where((p) => p.id != room!.hostId),
     ];
+    _matchHumans.clear();
+    for (final peer in orderedPeers) {
+      _matchHumans[peer.id] = peer.name;
+    }
+    // A peer whose direct peer-to-peer connection was blocked by their
+    // network does not play: the host continues with a cat in that seat.
     final humans = [
-      for (final peer in orderedPeers) HumanPlayer(peer.id, peer.name),
+      for (final peer in orderedPeers)
+        if (!_p2pBlocked.contains(peer.id)) HumanPlayer(peer.id, peer.name),
     ];
     final game = ScumNetworkHost(
       humans: humans,
@@ -285,6 +335,180 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     }
   }
 
+  /// After a match, every human opponent is saved to the local friends
+  /// store: pubkey, name, last played.
+  Future<void> _rememberFriend(String peerId) async {
+    final name = _matchHumans.remove(peerId);
+    if (name == null) return;
+    final store = await FriendsStore.open();
+    await store.recordMatch(pubkey: peerId, name: name);
+  }
+
+  Future<void> _rememberAllFriends() async {
+    if (_matchHumans.isEmpty) return;
+    final store = await FriendsStore.open();
+    for (final entry in _matchHumans.entries) {
+      await store.recordMatch(pubkey: entry.key, name: entry.value);
+    }
+    _matchHumans.clear();
+  }
+
+  Future<void> _offerInvite(String hostPubkey, String name, String roomCode) async {
+    await _rememberFriend(hostPubkey);
+    if (room != null || gameStarted || roomCode.isEmpty) return;
+    final join = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('$name invited you'),
+        content: Text('Join their Scum game (room code $roomCode)?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Decline'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Join'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (join == true) {
+      codeController.text = roomCode;
+      await _connect();
+    } else if (join == false) {
+      await signaling?.respondToInvite(hostPubkey, false);
+    }
+  }
+
+  Future<void> _showFriends() async {
+    final store = await FriendsStore.open();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, refreshSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Friends',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Everyone you have played a match with. Invites and '
+                  'everything else travel encrypted to their key.',
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (final friend in store.friends)
+                        ListTile(
+                          leading: const Icon(Icons.person_outline),
+                          title: Text(friend.name),
+                          subtitle: Text(
+                            'Last played ${friend.lastPlayedAt.toString().split(' ').first}',
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (isHost && signaling != null && room != null)
+                                IconButton(
+                                  key: Key('invite_${friend.pubkey}'),
+                                  tooltip: 'Invite',
+                                  icon: const Icon(Icons.send),
+                                  onPressed: () async {
+                                    await signaling!.sendInvite(friend.pubkey);
+                                    if (!context.mounted) return;
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Invite sent. Your friend sees it in '
+                                          'their app.',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              IconButton(
+                                tooltip: 'Rename',
+                                icon: const Icon(Icons.edit),
+                                onPressed: () async {
+                                  final name = await _askName(friend.name);
+                                  if (name == null || name.trim().isEmpty) {
+                                    return;
+                                  }
+                                  await store.rename(
+                                    friend.pubkey,
+                                    name.trim(),
+                                  );
+                                  refreshSheet(() {});
+                                },
+                              ),
+                              IconButton(
+                                tooltip: 'Remove',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: () async {
+                                  await store.remove(friend.pubkey);
+                                  refreshSheet(() {});
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (store.friends.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(12),
+                          child: Text(
+                            "No friends yet. Play an online match and "
+                            "everyone you played with ends up here.",
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<String?> _askName(String initial) => showDialog<String>(
+    context: context,
+    builder: (dialogContext) {
+      final controller = TextEditingController(text: initial);
+      return AlertDialog(
+        title: const Text('Rename friend'),
+        content: TextField(
+          controller: controller,
+          maxLength: 24,
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      );
+    },
+  );
+
   Future<void> _copyRoomCode() async {
     final code = room?.roomCode;
     if (code == null) return;
@@ -302,6 +526,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     meshSubscription?.cancel();
     gameSubscription?.cancel();
     hostViewSubscription?.cancel();
+    unawaited(_rememberAllFriends());
     hostGame?.close();
     mesh?.close();
     signaling?.close();
@@ -318,6 +543,12 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         ),
         actions: [
           if (currentRoom != null && mesh != null) ..._callActions(mesh!),
+          IconButton(
+            key: const Key('friends_button'),
+            tooltip: 'Friends',
+            onPressed: _showFriends,
+            icon: const Icon(Icons.people),
+          ),
         ],
       ),
       body: SafeArea(
