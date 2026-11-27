@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import 'scum_transport.dart';
 import 'signaling_client.dart';
 
 class GameChannelMessage {
@@ -17,7 +18,7 @@ class GameChannelMessage {
 /// Every pair of human players gets an encrypted WebRTC audio connection.
 /// The host additionally opens a reliable ordered `game` data channel to each
 /// guest. Game state therefore does not transit the signaling server.
-class PeerMesh {
+class PeerMesh implements ScumTransport {
   final SignalingClient signaling;
   final RoomReady room;
 
@@ -275,6 +276,12 @@ class PeerMesh {
 
   Future<bool> sendGameToHost(Map<String, dynamic> message) =>
       sendGame(hostId, message);
+
+  /// The reliable ordered WebRTC `game` data channel is this room's
+  /// [ScumTransport]: `ScumNetworkHost` sends every peer message through it.
+  @override
+  Future<bool> send(String peerId, Map<String, dynamic> message) =>
+      sendGame(peerId, message);
 
   void setMuted(bool muted) {
     _muted = muted;

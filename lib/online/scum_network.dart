@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/online/scum_transport.dart';
 import 'package:scum_with_friends/scum/scum.dart';
 import 'package:scum_with_friends/scum/scum_ai.dart';
 
@@ -186,11 +187,15 @@ typedef PeerSender = Future<bool> Function(
 ///
 /// The host validates commands, runs cat turns, and distributes a separately
 /// filtered view to each human peer. Human seat 0 is always the host.
+///
+/// The transport is injectable: a live room uses the WebRTC data channel of
+/// `PeerMesh` (which implements [ScumTransport] via its `game` channel), while
+/// tests use [InMemoryScumTransport].
 class ScumNetworkHost {
   static const _catNames = ['Mochi', 'Pixel', 'Beans', 'Luna'];
 
   final Random rng;
-  final PeerSender sendToPeer;
+  final ScumTransport transport;
   late final ScumMatch match;
   late List<OnlineSeat> seats;
   final Map<String, int> _seatByPeer = {};
@@ -198,10 +203,12 @@ class ScumNetworkHost {
 
   ScumNetworkHost({
     required List<HumanPlayer> humans,
-    required this.sendToPeer,
+    ScumTransport? transport,
+    PeerSender? sendToPeer,
     Random? random,
     int numRounds = 8,
-  }) : rng = random ?? Random() {
+  }) : transport = _resolveTransport(transport, sendToPeer),
+        rng = random ?? Random() {
     if (humans.isEmpty || humans.length > 4) {
       throw ArgumentError('Online Scum requires 1-4 human players.');
     }
@@ -233,6 +240,15 @@ class ScumNetworkHost {
       ..numRounds = numRounds;
     match = ScumMatch(rules, rng);
     _advanceCats();
+  }
+
+  static ScumTransport _resolveTransport(
+    ScumTransport? transport,
+    PeerSender? sendToPeer,
+  ) {
+    if (transport != null) return transport;
+    if (sendToPeer != null) return PeerSenderTransport(sendToPeer);
+    throw ArgumentError('ScumNetworkHost requires a transport or sendToPeer.');
   }
 
   Stream<OnlineScumView> get localViews => _localViews.stream;
@@ -314,7 +330,7 @@ class ScumNetworkHost {
       final peerId = entry.key;
       final seat = entry.value;
       if (seat == 0) continue;
-      await sendToPeer(peerId, {
+      await transport.send(peerId, {
         'type': 'game_state',
         'view': viewForSeat(seat).toJson(),
       });
@@ -368,7 +384,7 @@ class ScumNetworkHost {
       if (seat == 0) {
         if (!_localViews.isClosed) _localViews.add(viewForSeat(0));
       } else if (peerId != null) {
-        await sendToPeer(peerId, {
+        await transport.send(peerId, {
           'type': 'game_error',
           'message': error.toString(),
         });

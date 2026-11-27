@@ -233,7 +233,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     ];
     final game = ScumNetworkHost(
       humans: humans,
-      sendToPeer: (peerId, message) => mesh!.sendGame(peerId, message),
+      transport: mesh!,
     );
     hostGame = game;
     hostViewSubscription = game.localViews.listen((nextView) {
