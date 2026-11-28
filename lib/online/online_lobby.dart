@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:scum_with_friends/cards/card.dart';
 import 'package:scum_with_friends/common_ui.dart' show catImageForIndex;
 
+import '../diagnostics/crash_report.dart';
 import 'discover.dart';
 import 'friends.dart';
 import 'host_snapshot.dart';
@@ -90,6 +91,37 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   /// Peers whose direct peer-to-peer connection failed (no TURN, by
   /// design): they get a plain-words message and a cat in their seat.
   final Set<String> _p2pBlocked = {};
+
+  /// Seat names this lobby registered with the crash reporter (f279): the
+  /// exact set to forget when the room closes, so the reporter never holds
+  /// an opponent's name past the room that registered it.
+  final Set<String> _registeredSeatNames = {};
+
+  /// Register every human name in this room except our own seat (the values
+  /// of the room's id->name map and the current peers) with the crash
+  /// reporter (f279). Registered when the room opens and whenever the humans
+  /// map changes, so a crash at any point has the current opponent names
+  /// scrubbed out of its report.
+  void registerOpponentSeatNames() {
+    final selfId = room?.selfId;
+    final opponents = <String>{
+      for (final peer in peers)
+        if (peer.id != selfId && peer.name.trim().isNotEmpty) peer.name,
+      for (final entry in _matchHumans.entries)
+        if (entry.key != selfId && entry.value.trim().isNotEmpty) entry.value,
+    };
+    if (opponents.isEmpty) return;
+    CrashReporter.registerSensitive(opponents);
+    _registeredSeatNames.addAll(opponents);
+  }
+
+  /// Forget the names this room registered (room close/leave) so stale seat
+  /// names do not outlive the room.
+  void clearOpponentSeatNames() {
+    if (_registeredSeatNames.isEmpty) return;
+    CrashReporter.clearSensitive(_registeredSeatNames);
+    _registeredSeatNames.clear();
+  }
 
   ScumNetworkHost? hostGame;
   OnlineScumView? view;
@@ -206,6 +238,9 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         peers = List.of(ready.peers);
         connecting = false;
       });
+      // f279: the room is open - register the opponent seat names with the
+      // crash reporter so a live online crash can never carry one.
+      registerOpponentSeatNames();
     } on SignalingException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -239,6 +274,9 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
             unawaited(hostGame!.resumeSeat(peer.id));
           }
         }
+        // f279: the humans map changed: keep the registered seat names
+        // current so a crash at any point scrubs the right names.
+        registerOpponentSeatNames();
         break;
       case 'peer_left':
         final peerId = event['peerId'] as String;
@@ -252,6 +290,8 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
           // cat takeover when the grace window expires.
           unawaited(hostGame?.markPeerAway(peerId));
         }
+        // f279: a seat left: re-register the humans map that remains.
+        registerOpponentSeatNames();
         break;
       case 'ice_failed':
         final peerId = event['peerId'] as String;
@@ -606,6 +646,9 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     meshSubscription?.cancel();
     gameSubscription?.cancel();
     hostViewSubscription?.cancel();
+    // f279: the room is closing: the reporter must not hold an opponent's
+    // seat name past the room that registered it.
+    clearOpponentSeatNames();
     if (!_discoverMode) unawaited(_rememberAllFriends());
     hostGame?.close();
     mesh?.close();
