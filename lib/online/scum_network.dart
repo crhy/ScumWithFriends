@@ -13,12 +13,18 @@ class OnlineSeat {
   final bool isCat;
   final int catImageIndex;
 
+  /// A human seat whose connection dropped inside [ScumNetworkHost.seatGrace].
+  /// They still own the seat and their hand stays in the round; the other
+  /// seats show them ghosted until they reconnect or the grace expires.
+  final bool away;
+
   const OnlineSeat({
     required this.seat,
     required this.name,
     required this.peerId,
     required this.isCat,
     required this.catImageIndex,
+    this.away = false,
   });
 
   Map<String, dynamic> toJson() => {
@@ -27,6 +33,7 @@ class OnlineSeat {
     'peerId': peerId,
     'isCat': isCat,
     'catImageIndex': catImageIndex,
+    'away': away,
   };
 
   factory OnlineSeat.fromJson(Map<String, dynamic> json) => OnlineSeat(
@@ -35,6 +42,7 @@ class OnlineSeat {
     peerId: json['peerId'] as String?,
     isCat: json['isCat'] as bool? ?? false,
     catImageIndex: json['catImageIndex'] as int? ?? 0,
+    away: json['away'] as bool? ?? false,
   );
 
   OnlineSeat asCat({required String catName}) => OnlineSeat(
@@ -43,6 +51,16 @@ class OnlineSeat {
     peerId: null,
     isCat: true,
     catImageIndex: catImageIndex,
+    away: false,
+  );
+
+  OnlineSeat withAway(bool away) => OnlineSeat(
+    seat: seat,
+    name: name,
+    peerId: peerId,
+    isCat: isCat,
+    catImageIndex: catImageIndex,
+    away: away,
   );
 }
 
@@ -194,11 +212,19 @@ typedef PeerSender = Future<bool> Function(
 class ScumNetworkHost {
   static const _catNames = ['Mochi', 'Pixel', 'Beans', 'Luna'];
 
+  /// How long a dropped friend keeps their seat. Their seat is marked away,
+  /// their hand and turn stay in the round, and the same peerId (an install IS
+  /// its pubkey, so a reconnect is the same peer) reclaims it. Only after this
+  /// window does a cat take the seat over.
+  static const seatGrace = Duration(seconds: 45);
+
   final Random rng;
   final ScumTransport transport;
   late final ScumMatch match;
   late List<OnlineSeat> seats;
   final Map<String, int> _seatByPeer = {};
+  final Map<String, Timer> _graceTimers = {};
+  final Duration _graceWindow;
   final _localViews = StreamController<OnlineScumView>.broadcast();
 
   ScumNetworkHost({
@@ -207,8 +233,10 @@ class ScumNetworkHost {
     PeerSender? sendToPeer,
     Random? random,
     int numRounds = 8,
+    Duration? graceWindow,
   }) : transport = _resolveTransport(transport, sendToPeer),
-        rng = random ?? Random() {
+       rng = random ?? Random(),
+       _graceWindow = graceWindow ?? seatGrace {
     if (humans.isEmpty || humans.length > 4) {
       throw ArgumentError('Online Scum requires 1-4 human players.');
     }
@@ -457,9 +485,50 @@ class ScumNetworkHost {
     throw StateError('Cat turn safety limit exceeded.');
   }
 
-  /// If a guest disappears during a match, that seat immediately becomes a
-  /// cat so the remaining friends can finish. Host migration is a later phase.
+  /// True while [peerId] holds a seat that is waiting out the reconnect grace.
+  bool seatIsAway(String peerId) {
+    final seat = _seatByPeer[peerId];
+    return seat != null && seats[seat].away;
+  }
+
+  /// A friend's connection dropped. Their seat is held for [seatGrace]: it is
+  /// marked away, the mapping, their hand and their place in the round all
+  /// stay, and the other seats see a ghost. [resumeSeat] wins the seat back;
+  /// when the window expires [replaceDisconnectedPeerWithCat] runs.
+  Future<void> markPeerAway(String peerId) async {
+    final seat = _seatByPeer[peerId];
+    // The host seat and cat seats never go away, and a second drop of the
+    // same peer must not restart (or stack) the window.
+    if (seat == null || seat == 0 || seats[seat].isCat || seats[seat].away) {
+      return;
+    }
+    seats[seat] = seats[seat].withAway(true);
+    _graceTimers[peerId]?.cancel();
+    _graceTimers[peerId] = Timer(_graceWindow, () {
+      _graceTimers.remove(peerId);
+      unawaited(replaceDisconnectedPeerWithCat(peerId));
+    });
+    await broadcast();
+  }
+
+  /// The same peer is back inside the grace window: clear the away flag and
+  /// resume their filtered view. Their seat, hand and turn never moved, so
+  /// nothing else has to be replayed. Returns false when the window already
+  /// expired, which leaves the seat alone: that peer joins as a fresh player.
+  Future<bool> resumeSeat(String peerId) async {
+    final seat = _seatByPeer[peerId];
+    if (seat == null || !seats[seat].away) return false;
+    _graceTimers.remove(peerId)?.cancel();
+    seats[seat] = seats[seat].withAway(false);
+    await broadcast();
+    return true;
+  }
+
+  /// The reconnect grace is over, or their network refuses peer-to-peer: hand
+  /// the seat to a cat so the remaining friends can finish. Host migration is
+  /// a later phase.
   Future<void> replaceDisconnectedPeerWithCat(String peerId) async {
+    _graceTimers.remove(peerId)?.cancel();
     final seat = _seatByPeer.remove(peerId);
     if (seat == null || seat == 0) return;
     final old = seats[seat];
@@ -470,5 +539,11 @@ class ScumNetworkHost {
     await broadcast();
   }
 
-  Future<void> close() => _localViews.close();
+  Future<void> close() async {
+    for (final timer in _graceTimers.values) {
+      timer.cancel();
+    }
+    _graceTimers.clear();
+    await _localViews.close();
+  }
 }

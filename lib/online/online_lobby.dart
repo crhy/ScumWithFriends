@@ -198,6 +198,14 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         setState(() {
           if (!peers.any((p) => p.id == peer.id)) peers.add(peer);
         });
+        // A peer is an install's pubkey, so a friend who dropped inside the
+        // reconnect grace is the same peerId: they reclaim the seat they kept.
+        if (isHost && gameStarted && hostGame != null) {
+          if (hostGame!.seatIsAway(peer.id)) {
+            _matchHumans[peer.id] = peer.name;
+            unawaited(hostGame!.resumeSeat(peer.id));
+          }
+        }
         break;
       case 'peer_left':
         final peerId = event['peerId'] as String;
@@ -207,7 +215,9 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         });
         _rememberFriend(peerId);
         if (isHost && gameStarted) {
-          unawaited(hostGame?.replaceDisconnectedPeerWithCat(peerId));
+          // Hold the seat, do not hand it to a cat yet: scum_network runs the
+          // cat takeover when the grace window expires.
+          unawaited(hostGame?.markPeerAway(peerId));
         }
         break;
       case 'ice_failed':
@@ -268,9 +278,18 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
           }
         });
         // If the host already started while a channel was negotiating, send a
-        // fresh view as soon as it opens.
+        // fresh view as soon as it opens. A game channel that closes is how a
+        // killed app or a dead network shows up: hold the seat in the
+        // reconnect grace instead of stalling the round forever.
         if (isHost && gameStarted && state.contains('Open')) {
-          unawaited(hostGame?.broadcast());
+          final game = hostGame;
+          if (game != null && game.seatIsAway(peerId)) {
+            unawaited(game.resumeSeat(peerId));
+          } else {
+            unawaited(game?.broadcast());
+          }
+        } else if (isHost && gameStarted && state.contains('Closed')) {
+          unawaited(hostGame?.markPeerAway(peerId));
         }
         break;
     }
@@ -1060,63 +1079,83 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
     }
     final call = widget.call;
     final peerId = seat.peerId;
+    late final Widget lead;
     if (call == null || peerId == null || i == v.localSeat) {
-      return _avatar(seat.name);
+      lead = _avatar(seat.name);
+    } else {
+      final state = call.stateFor(peerId);
+      final renderer = call.videoRendererFor(peerId);
+      final showVideo = renderer != null && state.cameraOn;
+      lead = SizedBox(
+        key: Key('seat_video-$peerId'),
+        width: 48,
+        height: 48,
+        child: Stack(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: showVideo
+                    ? RTCVideoView(
+                        renderer,
+                        objectFit:
+                            RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                      )
+                    : _avatar(seat.name),
+              ),
+            ),
+            if (state.speaking)
+              Container(
+                key: Key('seat_speaking-$peerId'),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.green, width: 3),
+                ),
+              ),
+            if (!state.micOn)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Icon(
+                  key: Key('seat_micoff-$peerId'),
+                  Icons.mic_off,
+                  size: 16,
+                ),
+              ),
+            if (state.mutedForYou)
+              Positioned(
+                left: 0,
+                bottom: 0,
+                child: Icon(
+                  key: Key('seat_mutedforyou-$peerId'),
+                  Icons.volume_off,
+                  size: 16,
+                ),
+              ),
+          ],
+        ),
+      );
     }
 
-    final state = call.stateFor(peerId);
-    final renderer = call.videoRendererFor(peerId);
-    final showVideo = renderer != null && state.cameraOn;
-    return SizedBox(
-      key: Key('seat_video-$peerId'),
-      width: 48,
-      height: 48,
-      child: Stack(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: SizedBox(
-              width: 48,
-              height: 48,
-              child: showVideo
-                  ? RTCVideoView(
-                      renderer,
-                      objectFit:
-                          RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-                    )
-                  : _avatar(seat.name),
-            ),
+    if (!seat.away) return lead;
+    // The friend dropped but still holds this seat for a while: keep their
+    // avatar greyed with a badge rather than removing them from the table.
+    return Stack(
+      children: [
+        Opacity(opacity: 0.35, child: lead),
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: Icon(
+            key: Key('seat_away-${peerId ?? i}'),
+            Icons.wifi_off,
+            size: 16,
+            color: Theme.of(context).disabledColor,
           ),
-          if (state.speaking)
-            Container(
-              key: Key('seat_speaking-$peerId'),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.green, width: 3),
-              ),
-            ),
-          if (!state.micOn)
-            Positioned(
-              right: 0,
-              bottom: 0,
-              child: Icon(
-                key: Key('seat_micoff-$peerId'),
-                Icons.mic_off,
-                size: 16,
-              ),
-            ),
-          if (state.mutedForYou)
-            Positioned(
-              left: 0,
-              bottom: 0,
-              child: Icon(
-                key: Key('seat_mutedforyou-$peerId'),
-                Icons.volume_off,
-                size: 16,
-              ),
-            ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -1142,7 +1181,11 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
               ListTile(
                 dense: true,
                 key: Key('seat-${v.seats[i].peerId ?? 'cat-$i'}'),
-                onTap: !v.seats[i].isCat && v.seats[i].peerId != null && i != v.localSeat && widget.call != null
+                onTap: !v.seats[i].isCat &&
+                        v.seats[i].peerId != null &&
+                        !v.seats[i].away &&
+                        i != v.localSeat &&
+                        widget.call != null
                     ? () => _peerSheet(v.seats[i], v.seats[i].peerId!)
                     : null,
                 leading: _seatLead(v, i),
@@ -1152,10 +1195,14 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
                     fontWeight: v.currentPlayer == i
                         ? FontWeight.w900
                         : FontWeight.w500,
+                    color: v.seats[i].away
+                        ? Theme.of(context).disabledColor
+                        : null,
                   ),
                 ),
                 subtitle: Text(
-                  '${v.roleNames.length == v.seats.length ? v.roleNames[i] : _roleForSeat(v, i)}  |  ${v.handCounts[i]} cards',
+                  '${v.roleNames.length == v.seats.length ? v.roleNames[i] : _roleForSeat(v, i)}  |  ${v.handCounts[i]} cards'
+                  '${v.seats[i].away ? '  |  away' : ''}',
                 ),
                 trailing: Text(
                   '${v.scores[i]} pts',
