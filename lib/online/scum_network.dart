@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/online/host_snapshot.dart';
 import 'package:scum_with_friends/online/scum_transport.dart';
 import 'package:scum_with_friends/scum/scum.dart';
 import 'package:scum_with_friends/scum/scum_ai.dart';
@@ -235,6 +236,9 @@ class ScumNetworkHost {
   // is released (disconnect/expiry), so a fresh peer starts clean.
   final Map<int, int> _lastSeqBySeat = {};
   final Map<String, Timer> _graceTimers = {};
+  // Strictly increasing seq for the canonical host_snapshot messages the
+  // elected successor keeps (f261 host-migration groundwork).
+  int _snapshotSeq = 0;
   final Duration _graceWindow;
   final _localViews = StreamController<OnlineScumView>.broadcast();
 
@@ -292,6 +296,19 @@ class ScumNetworkHost {
 
   Stream<OnlineScumView> get localViews => _localViews.stream;
   int? seatForPeer(String peerId) => _seatByPeer[peerId];
+
+  /// The host-migration successor right now: the lowest hex peerId among the
+  /// current human guests, re-elected on every join/leave/seat change because
+  /// it is read from the live seat map. Null when no human guest exists -
+  /// cats and the host (seat 0) are never elected, so a host with no human
+  /// guests sends no snapshots at all.
+  String? get _successor => electedSuccessor(
+    seats[0].peerId ?? '',
+    [
+      for (final entry in _seatByPeer.entries)
+        if (entry.value != 0 && !seats[entry.value].isCat) entry.key,
+    ],
+  );
 
   OnlineScumView viewForSeat(int seat) {
     final round = match.currentRound;
@@ -375,6 +392,21 @@ class ScumNetworkHost {
         'view': viewForSeat(seat).toJson(),
       });
     }
+    await _sendHostSnapshot();
+  }
+
+  /// Host-migration groundwork (f261): after every host->peer state
+  /// distribution, the elected successor - never any other guest - gets one
+  /// canonical `host_snapshot` of the match, its seq strictly increasing.
+  /// Ordinary guests still never receive the canonical JSON.
+  Future<void> _sendHostSnapshot() async {
+    final hostPeerId = seats[0].peerId;
+    final successor = _successor;
+    if (hostPeerId == null || successor == null) return;
+    await transport.send(
+      successor,
+      buildSnapshot(hostPeerId, ++_snapshotSeq, match),
+    );
   }
 
   Future<void> acceptPeerMessage(
