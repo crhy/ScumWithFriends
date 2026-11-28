@@ -13,7 +13,6 @@ import 'package:scum_with_friends/scum/scum.dart';
 /// the install's 64-char hex pubkey, so the lowest hex peerId among the
 /// human guests is the same successor on every device. Cats and the host are
 /// never elected.
-library host_snapshot;
 
 /// The lowest hex peerId among [humanGuestPeerIds], or null when there is no
 /// human guest to hand the room to. [hostPeerId] (seat 0) and cats are never

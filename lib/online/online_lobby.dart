@@ -97,7 +97,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   /// Host-migration seam (f261): the latest `host_snapshot` this guest has
   /// validated while it is the elected successor. The host-migration task
   /// consumes it for the takeover; it is never applied to [view].
-  Map<String, dynamic>? _hostSnapshotForMigration;
+  Map<String, dynamic>? hostSnapshotForMigration;
   int? _hostSnapshotSeq;
 
   bool connecting = false;
@@ -358,7 +358,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         if (hostPeerId != null &&
             packet.peerId == hostPeerId &&
             validateSnapshot(packet.message, hostPeerId, _hostSnapshotSeq)) {
-          _hostSnapshotForMigration = packet.message;
+          hostSnapshotForMigration = packet.message;
           _hostSnapshotSeq = packet.message['seq'] as int;
         }
         break;
