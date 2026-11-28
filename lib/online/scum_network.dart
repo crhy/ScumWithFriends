@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:scum_with_friends/cards/card.dart';
 import 'package:scum_with_friends/online/host_snapshot.dart';
+import 'package:scum_with_friends/online/host_snapshot.dart' as migration;
 import 'package:scum_with_friends/online/scum_transport.dart';
 import 'package:scum_with_friends/scum/scum.dart';
 import 'package:scum_with_friends/scum/scum_ai.dart';
@@ -247,6 +248,11 @@ class ScumNetworkHost {
   // Strictly increasing seq for the canonical host_snapshot messages the
   // elected successor keeps (f261 host-migration groundwork).
   int _snapshotSeq = 0;
+  /// Survivors' re-host (f282): the seq of the snapshot this host adopted,
+  /// which every `rehost_survivors` signal carries, and the seats this host
+  /// has pointed at itself but has no re-registration for yet.
+  int? _adoptedSnapshotSeq;
+  final Set<String> _rehostPending = {};
   final Duration _graceWindow;
   final _localViews = StreamController<OnlineScumView>.broadcast();
 
@@ -350,6 +356,7 @@ class ScumNetworkHost {
       rng,
     );
     _snapshotSeq = snapshotSeq;
+    _adoptedSnapshotSeq = snapshotSeq;
     _advanceCats();
   }
 
@@ -485,10 +492,63 @@ class ScumNetworkHost {
     );
   }
 
+  /// Survivors' re-host (f282): this device adopted the room, so every seat
+  /// that still holds a human peerId must point its game channel at THIS
+  /// device instead of the departed host. [migration.rehostSurvivors] emits
+  /// the signal over the very transport this host already owns - in the live
+  /// room that is `PeerMesh`, whose game channel is re-opened on the WebRTC
+  /// connection the mesh shares with every human, so no new transport and no
+  /// protocol version change - and remembers the seats still owed one, so the
+  /// lobby can resend it the moment a channel finishes opening.
+  /// [onlyPeerId] narrows the emit to one seat.
+  Future<void> rehostSurvivors({String? onlyPeerId}) async {
+    final newHostPeerId = seats[hostSeat].peerId;
+    if (newHostPeerId == null) return;
+    final targets = [
+      for (final peerId in survivorPeers(newHostPeerId, seats))
+        if (onlyPeerId == null || peerId == onlyPeerId) peerId,
+    ];
+    if (targets.isEmpty) return;
+    _rehostPending.addAll(targets);
+    await migration.rehostSurvivors(
+      transport,
+      newHostPeerId,
+      _adoptedSnapshotSeq ?? _snapshotSeq,
+      targets,
+    );
+  }
+
+  /// True while [peerId]'s seat has been pointed at this adopted host but has
+  /// not re-registered over its game channel yet.
+  bool rehostPendingFor(String peerId) => _rehostPending.contains(peerId);
+
+  /// The survivor answered on the new game channel: its seat is re-registered
+  /// with the adopted host and its filtered view resumes at once. The seat
+  /// index, hand and place in the round never moved, so nothing else replays.
+  /// False for a seat this host never re-hosted.
+  Future<bool> confirmRehostedSeat(String peerId) async {
+    final seat = _seatByPeer[peerId];
+    if (seat == null || !_rehostPending.contains(peerId)) return false;
+    _rehostPending.remove(peerId);
+    if (seats[seat].away) seats[seat] = seats[seat].withAway(false);
+    await broadcast();
+    return true;
+  }
+
   Future<void> acceptPeerMessage(
     String peerId,
     Map<String, dynamic> message,
   ) async {
+    // Survivors' re-host (f282): the survivor's first message on the game
+    // channel that now points at the adopted host re-registers its seat. It
+    // carries the host's protocol version like every guest message, and a
+    // seat this host never re-hosted is refused like anything else from a
+    // stranger.
+    if (message['type'] == 'rehost_ack') {
+      if (message['protocolVersion'] != protocolVersion) return;
+      await confirmRehostedSeat(peerId);
+      return;
+    }
     final seat = _seatByPeer[peerId];
     if (seat == null || message['type'] != 'game_command') return;
     // Protocol version: a command that does not carry the host's version is

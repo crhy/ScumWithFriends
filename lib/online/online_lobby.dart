@@ -136,6 +136,14 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   /// adopted host's own seat instead of the dead host's connection.
   bool _adoptedTakeover = false;
 
+  /// Survivors' re-host (f282), survivor side: the adopted host that named
+  /// itself to this seat with `rehost_survivors`, so its game commands ride
+  /// that game channel instead of the dead host's, and the seq of the last
+  /// re-host signal accepted (the f252 replay rule, anchored per signal -
+  /// an ordinary survivor never holds a snapshot, only the successor does).
+  String? _rehostedHostPeerId;
+  int? _lastRehostSeq;
+
   bool connecting = false;
   bool gameStarted = false;
   bool microphoneFailed = false;
@@ -268,7 +276,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         });
         // A peer is an install's pubkey, so a friend who dropped inside the
         // reconnect grace is the same peerId: they reclaim the seat they kept.
-        if (isHost && gameStarted && hostGame != null) {
+        if ((isHost || _adoptedTakeover) && gameStarted && hostGame != null) {
           if (hostGame!.seatIsAway(peer.id)) {
             _matchHumans[peer.id] = peer.name;
             unawaited(hostGame!.resumeSeat(peer.id));
@@ -285,7 +293,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
           gameChannelReadyPeers.remove(peerId);
         });
         _rememberFriend(peerId);
-        if (isHost && gameStarted) {
+        if ((isHost || _adoptedTakeover) && gameStarted) {
           // Hold the seat, do not hand it to a cat yet: scum_network runs the
           // cat takeover when the grace window expires.
           unawaited(hostGame?.markPeerAway(peerId));
@@ -309,7 +317,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
               "Couldn't connect to $name directly - their network blocks "
               'peer-to-peer. A cat can take that seat.';
         });
-        if (isHost && gameStarted) {
+        if ((isHost || _adoptedTakeover) && gameStarted) {
           unawaited(hostGame?.replaceDisconnectedPeerWithCat(peerId));
         }
         break;
@@ -365,14 +373,22 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         // fresh view as soon as it opens. A game channel that closes is how a
         // killed app or a dead network shows up: hold the seat in the
         // reconnect grace instead of stalling the round forever.
-        if (isHost && gameStarted && state.contains('Open')) {
+        // A device that holds the room - the original host, or the guest
+        // that adopted it (f264) - owns these lifecycle paths.
+        final holdsRoom = isHost || _adoptedTakeover;
+        if (holdsRoom && gameStarted && state.contains('Open')) {
           final game = hostGame;
-          if (game != null && game.seatIsAway(peerId)) {
+          if (game != null && game.rehostPendingFor(peerId)) {
+            // Survivors' re-host (f282): the channel only just finished
+            // negotiating, so the signal pointing it at the adopted host was
+            // not deliverable when the room was adopted. Send it now.
+            unawaited(game.rehostSurvivors(onlyPeerId: peerId));
+          } else if (game != null && game.seatIsAway(peerId)) {
             unawaited(game.resumeSeat(peerId));
           } else {
             unawaited(game?.broadcast());
           }
-        } else if (isHost && gameStarted && state.contains('Closed')) {
+        } else if (holdsRoom && gameStarted && state.contains('Closed')) {
           unawaited(hostGame?.markPeerAway(peerId));
         }
         break;
@@ -416,6 +432,52 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
           hostSnapshotForMigration = packet.message;
           _hostSnapshotSeq = packet.message['seq'] as int;
         }
+        break;
+      case 'rehost_survivors':
+        // Survivors' re-host (f282): the adopted host points this seat's game
+        // channel at itself, so the survivor keeps its seat instead of losing
+        // it to a cat. It is trusted exactly the way the room trusts a host:
+        // the sender must be THE elected successor (the same deterministic
+        // lowest-hex election as f261/f264, the departed host passed as the
+        // host) and the signal must pass validateRehostSignal.
+        final deadHostPeerId = room?.hostId;
+        final selfId = room?.selfId;
+        final newHostPeerId = packet.peerId;
+        if (isHost || hostGame != null || _rehostedHostPeerId != null) break;
+        if (deadHostPeerId == null || selfId == null) break;
+        if (newHostPeerId == selfId) break;
+        final remainingHumans = [
+          selfId,
+          for (final peer in peers)
+            if (peer.id != selfId &&
+                peer.id != deadHostPeerId &&
+                !_p2pBlocked.contains(peer.id))
+              peer.id,
+        ];
+        if (electedSuccessor(deadHostPeerId, remainingHumans) !=
+            newHostPeerId) {
+          break;
+        }
+        if (!validateRehostSignal(
+          packet.message,
+          newHostPeerId,
+          selfId,
+          _lastRehostSeq,
+        )) {
+          break;
+        }
+        _lastRehostSeq = packet.message['seq'] as int;
+        _rehostedHostPeerId = newHostPeerId;
+        // Re-register the seat on the channel the adopted host just opened.
+        // Its next broadcast carries this seat's filtered view, and this
+        // install's own commands ride the same channel from now on.
+        unawaited(
+          mesh?.sendGame(newHostPeerId, {
+            'type': 'rehost_ack',
+            'peerId': selfId,
+            'protocolVersion': ScumNetworkHost.protocolVersion,
+          }),
+        );
         break;
     }
   }
@@ -480,11 +542,13 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   /// host passed as the host). Seats come from the last view this guest
   /// saw, seat indices intact, so the snapshot's scores and round
   /// positions never move; the successor plays its own seat and the
-  /// departed host plus every unreachable human seat become cats through
-  /// the existing cat-replacement machinery. The survivors' re-host over
-  /// signaling is NOT in this slice: the mesh dies with the room, so this
-  /// only keeps the successor's own match alive. Returns false when the
-  /// room should end the old way.
+  /// departed host plus every p2p-blocked human seat becomes a cat through
+  /// the existing cat-replacement machinery. The reachable survivors keep
+  /// their seats instead (f282): the adopted host opens a fresh game
+  /// channel to each one - on the WebRTC connection the mesh already
+  /// shares with every human - and points that seat at itself with
+  /// `rehost_survivors`, which the survivor answers by re-registering.
+  /// Returns false when the room should end the old way.
   bool _adoptHostRoomIfSuccessor() {
     final snapshot = hostSnapshotForMigration;
     final snapshotSeq = _hostSnapshotSeq;
@@ -538,19 +602,43 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         gameStarted = true;
       });
     });
-    // The peer mesh dies with the signaling room: the departed host's
-    // seat and every unreachable human seat go to cats immediately.
-    unawaited(game.replaceDisconnectedPeerWithCat(hostPeerId));
+    // The signaling room is gone: the departed host's seat and every seat
+    // their network refused to reach go to cats.
+    //
+    // Survivors' re-host (f282): a reachable human does NOT lose their seat
+    // to a cat. Their game channel died with the old host, so the adopted
+    // host opens the reliable ordered `game` channel again on the WebRTC
+    // connection this mesh already shares with every human, and points the
+    // seat at itself. A signal for a channel still negotiating is repeated
+    // by the game_channel_state handler below.
     for (final seat in seats) {
       final peerId = seat.peerId;
       if (peerId == null ||
           seat.isCat ||
           peerId == hostPeerId ||
-          peerId == selfId) {
+          peerId == selfId ||
+          _p2pBlocked.contains(peerId)) {
         continue;
       }
-      unawaited(game.replaceDisconnectedPeerWithCat(peerId));
+      unawaited(mesh?.openGameChannelTo(peerId));
     }
+    unawaited(() async {
+      await game.replaceDisconnectedPeerWithCat(hostPeerId);
+      for (final seat in seats) {
+        final peerId = seat.peerId;
+        if (peerId != null &&
+            !seat.isCat &&
+            peerId != hostPeerId &&
+            peerId != selfId &&
+            _p2pBlocked.contains(peerId)) {
+          await game.replaceDisconnectedPeerWithCat(peerId);
+        }
+      }
+      // Last, and only after the dead seats are cats: the signal names
+      // exactly the surviving human seats, and the departed host's seat is
+      // about to be lost.
+      await game.rehostSurvivors();
+    }());
     return true;
   }
 
@@ -564,7 +652,12 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
       // commands so the host can drop anything replayed or out of order.
       payload['protocolVersion'] = ScumNetworkHost.protocolVersion;
       payload['seq'] = ++_outboundSeq;
-      final sent = await mesh?.sendGameToHost(payload) ?? false;
+      // Survivors' re-host (f282): once the adopted host has named itself to
+      // this seat, the commands ride that game channel, not the dead host's.
+      final target = _rehostedHostPeerId ?? room?.hostId;
+      final sent = target == null
+          ? false
+          : await mesh?.sendGame(target, payload) ?? false;
       if (!sent && mounted) {
         setState(
           () => gameErrorText = 'The game connection to the host is not ready.',
