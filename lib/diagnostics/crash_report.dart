@@ -32,6 +32,15 @@ class CrashReporter {
     target.sensitiveKeys.sort((a, b) => b.length.compareTo(a.length));
   }
 
+  /// Forget previously registered literals a room no longer wants held (the
+  /// opponent seat names of a room that closed): the reporter never keeps an
+  /// opponent's name past the room that registered it.
+  static void clearSensitive(Iterable<String> values) {
+    final target = instance;
+    if (target == null) return;
+    target.sensitiveKeys.removeWhere((key) => values.contains(key));
+  }
+
   /// Resolves the file path the report is written to, or returns null to skip
   /// persistence. Never to the console or a network sink.
   final Future<String?> Function()? reportPath;
