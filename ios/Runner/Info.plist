@@ -43,5 +43,7 @@
 	<false/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Scum With Friends uses the microphone for encrypted voice chat with people in your game.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scum With Friends uses the camera so your friends can see you on video chat at the table.</string>
 </dict>
 </plist>
