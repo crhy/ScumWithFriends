@@ -130,10 +130,32 @@ jobs:
           path: Runner.app.zip
           if-no-files-found: error
 
+  windows:
+    name: Windows app (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # Windows, like iOS and macOS, can only be built on its own runner: the
+      # toolchain is the Windows runner's Visual Studio. No signing identity
+      # here either, so the --debug bundle is uploaded unsigned, exactly like
+      # the other release artifacts, and the SHA256SUMS manifest below covers
+      # every file in it.
+      - run: flutter build windows --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scum-debug-windows
+          path: build/windows/x64/runner/Debug
+          if-no-files-found: error
+
   release:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
-    needs: [android, linux, flatpak, ios, macos]
+    needs: [android, linux, flatpak, ios, macos, windows]
     permissions:
       contents: write
     steps:
