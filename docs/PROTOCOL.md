@@ -220,5 +220,12 @@ channel below is unchanged between 0.1 and 0.2.
   fresh view the moment the seat is reclaimed.
 - host migration snapshot handoff: shipped in 0.2 (f261) - the host keeps
   one elected successor warm with validated canonical `host_snapshot`
-  messages. The host-migration takeover itself is still pending.
+  messages. Successor adoption shipped in 0.2 (f264): when the host drops,
+  the guest holding the latest validated snapshot - the elected successor
+  among the humans that remain - adopts the match on its own device: seats
+  keep their seat indices (scores and round positions never move), the
+  departed host and unreachable humans become cats through the existing
+  machinery, and the adopted snapshot seqs resume strictly increasing from
+  the adopted seq. The surviving humans' re-host over signaling stays
+  pending.
 - app-layer media E2EE key messages.

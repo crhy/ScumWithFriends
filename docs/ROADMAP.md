@@ -32,10 +32,12 @@
 ## v0.2 - resilient friends release
 
 - [x] Reconnect to the same seat for a grace period (45s `seatGrace`, f249).
-- Host migration if the original host drops. (Snapshot handoff revision
-  shipped: the host feeds its canonical state to the one elected successor
-  guest - lowest hex peerId among the humans, f261; the takeover itself is
-  the pending follow-up.)
+- Host migration if the original host drops. (Snapshot handoff and
+  successor adoption shipped: the host feeds its canonical state to the
+  one elected successor guest - lowest hex peerId among the humans, f261
+  - and when the host drops that successor adopts the snapshot and
+  finishes the match on its own device, f264; survivors' re-host
+  pending.)
 - Share-sheet deep links for room invites.
 - App-layer FrameCryptor voice E2EE and verification phrase.
 - Voice activity indicators.

@@ -136,6 +136,8 @@ v0.2 host migration should snapshot canonical state to an elected guest before c
 
 Shipped (f261): the elected successor - the lowest hex peerId among the human guests - keeps the host's latest validated canonical snapshot (`host_snapshot` messages, strictly increasing seqs), so a future host-migration task can take the room over. The takeover itself is still pending.
 
+Shipped (f264): when the host drops, that successor adopts the snapshot and finishes the match on its own device; the departed host and any unreachable humans get cats in their seats. Re-hosting the surviving humans is still pending.
+
 ## Accessibility
 
 - Never communicate suit/role/status by color alone.
