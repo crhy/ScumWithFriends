@@ -134,6 +134,8 @@ Host disconnect in v0.1:
 
 v0.2 host migration should snapshot canonical state to an elected guest before changing this behavior.
 
+Shipped (f261): the elected successor - the lowest hex peerId among the human guests - keeps the host's latest validated canonical snapshot (`host_snapshot` messages, strictly increasing seqs), so a future host-migration task can take the room over. The takeover itself is still pending.
+
 ## Accessibility
 
 - Never communicate suit/role/status by color alone.

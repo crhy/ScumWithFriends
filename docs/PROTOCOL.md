@@ -160,7 +160,32 @@ The host never trusts the client's `cards` value. It reconstructs cards and call
 }
 ```
 
-Important: a guest never receives the canonical `ScumMatch` JSON.
+Important: a guest never receives the canonical `ScumMatch` JSON - except
+the single ELECTED successor below, and only for host-migration warmth.
+
+### Host snapshot: host -> elected successor
+
+```json
+{
+  "type":"host_snapshot",
+  "protocolVersion":1,
+  "seq":3,
+  "from":"<host pubkey>",
+  "match":{...canonical ScumMatch JSON: rules, scores, previousRounds, currentRound...}
+}
+```
+
+The successor is the lowest hex peerId among the human guests - the same
+deterministic lowest-pubkey election as Discover uses, so every device names
+the same successor without coordination. Cats and the host are never elected;
+a host with no human guest sends no snapshots. Exactly ONE successor receives
+them, after every state distribution, with strictly increasing seqs. The
+guest validates each one (type, `protocolVersion` 1, `from` = the host, seq
+strictly greater - the command replay rule verbatim) and stores the latest
+validated copy for the host-migration task; a snapshot is never applied to
+the guest's game view and never forwarded on. Randomness is used only for
+future deals, so no rng state travels: a successor continues dealing with its
+own rng. The takeover itself is the host-migration task.
 
 ### Call state: peer -> peer
 
@@ -193,5 +218,7 @@ channel below is unchanged between 0.1 and 0.2.
   reconnect is the same `peerId` and needs no token. Commands the away peer
   sent while its channel was down are simply not replayed; the host sends a
   fresh view the moment the seat is reclaimed.
-- host migration snapshot handoff.
+- host migration snapshot handoff: shipped in 0.2 (f261) - the host keeps
+  one elected successor warm with validated canonical `host_snapshot`
+  messages. The host-migration takeover itself is still pending.
 - app-layer media E2EE key messages.
