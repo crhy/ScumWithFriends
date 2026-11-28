@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'common_ui.dart';
 import 'diagnostics/crash_report.dart';
 import 'online/discover.dart';
+import 'online/friends.dart';
 import 'online/identity.dart';
 import 'online/online_lobby.dart';
 import 'online/signaling_client.dart';
@@ -51,6 +52,26 @@ Future<void> main() async {
   } catch (_) {
     // a failed identity load must never block the app from starting: the
     // online paths load the identity again when they actually need it
+  }
+
+  // f291: the saved friend nicknames are the user's own persisted data too,
+  // like the identity: register every saved friend name once, for the whole
+  // process lifetime, never cleared, so a crash on the Friends screen (or
+  // anywhere the store is loaded) can never echo a friend's saved nickname
+  // back. The lobby's f279/f283 own-privacy registrations stay per-session;
+  // this one outlives them all.
+  try {
+    final store = await FriendsStore.open();
+    final names = store.friends
+        .map((friend) => friend.name)
+        .where((name) => name.trim().isNotEmpty)
+        .toList();
+    if (names.isNotEmpty) {
+      CrashReporter.registerSensitive(names);
+    }
+  } catch (_) {
+    // a failed friends load must never block the app from starting: the
+    // online paths re-open the store when they actually need it
   }
 
   FlutterError.onError = (FlutterErrorDetails details) {
