@@ -189,6 +189,9 @@ channel below is unchanged between 0.1 and 0.2.
 - `protocolVersion` field and compatibility rejection (Discover seeks
   carry `v` and reject mismatches since sw05; room join/messages next).
 - monotonic command/state sequence numbers.
-- reconnect token and grace period.
+- reconnect grace period shipped in 0.2: an install IS its pubkey, so a
+  reconnect is the same `peerId` and needs no token. Commands the away peer
+  sent while its channel was down are simply not replayed; the host sends a
+  fresh view the moment the seat is reclaimed.
 - host migration snapshot handoff.
 - app-layer media E2EE key messages.

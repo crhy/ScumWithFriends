@@ -128,7 +128,10 @@ This also makes the UI simpler: the host tells the client which complete sets ar
 - A guest that closes the app sends an encrypted goodbye; sudden relay loss (app killed) is noticed as a dead game channel, not a signaling event.
 - No matchmaking database at all: Discover (sw05) matches strangers with
   deterministic pubkey election over the relays it already reads.
-- Guest disconnect -> cat takeover.
+- Guest disconnect -> their seat is held `away` for 45s (`ScumNetworkHost.seatGrace`)
+  with the hand and the seat's place in the round untouched; the same peerId
+  (a peer IS its pubkey) reconnecting inside that window takes the seat back.
+  When the window expires a cat takes over.
 - Host disconnect -> session ends in v0.1.
 - ICE failure (their network blocks peer-to-peer) -> plain-words message and a cat in that seat; never a TURN fallback.
 

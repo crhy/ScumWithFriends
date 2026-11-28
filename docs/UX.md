@@ -104,9 +104,12 @@ Calls behave like any other video chat:
 
 Guest disconnect:
 
-- seat changes to cat
-- cat immediately takes over if it is that seat's turn
-- remaining humans keep playing
+- the seat is held for a 45 second reconnect grace (`seatGrace`): the name and
+  avatar stay on the table, greyed with a badge and the word "away", their
+  cards and their place in the round are untouched, and the turn waits
+- the same friend reconnecting inside the window takes the seat straight back
+- when the grace expires the seat changes to cat and the cat takes over
+- remaining humans keep playing either way
 - show a transient message in the polished table UI
 
 Host disconnect in v0.1:
