@@ -23,7 +23,7 @@ const appVersion = '0.1.0';
 const gameBackgroundColor = Color(0xFFC8D8CE);
 const gameTableColor = Color(0xFF155F43);
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Privacy-first crash reporting: route uncaught errors through the scrubber
@@ -37,6 +37,21 @@ void main() {
     },
   );
   CrashReporter.instance = reporter;
+
+  // f288: this install's own identity display name is the user's own data,
+  // not a room's: register it once for the whole process lifetime, never
+  // cleared, so a crash at app start, in a console/solo card game or on the
+  // Friends screen can never echo the user's own name back. The lobby's
+  // f279/f283 registrations stay per-session; this one outlives them all.
+  try {
+    final identity = await ScumIdentity.loadOrCreate();
+    if (identity.displayName.trim().isNotEmpty) {
+      CrashReporter.registerSensitive([identity.displayName]);
+    }
+  } catch (_) {
+    // a failed identity load must never block the app from starting: the
+    // online paths load the identity again when they actually need it
+  }
 
   FlutterError.onError = (FlutterErrorDetails details) {
     unawaited(reporter.report(
