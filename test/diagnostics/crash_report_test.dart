@@ -4,7 +4,9 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scum_with_friends/diagnostics/crash_report.dart';
+import 'package:scum_with_friends/online/friends.dart';
 import 'package:scum_with_friends/scum/scum.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   late Directory temp;
@@ -81,6 +83,82 @@ void main() {
         audioPath,
       ]) {
         expect(written, isNot(contains(marker)), reason: 'disk leaked $marker');
+      }
+    },
+  );
+
+  test(
+    'a report drops the local user\'s own seat name, the saved friend '
+    'nicknames and the room/invite topic, and the clear forgets them',
+    () async {
+      // f283: the user's own data is as private as an opponent's.
+      SharedPreferences.setMockInitialValues({});
+      final store = FriendsStore(await SharedPreferences.getInstance());
+      await store.recordMatch(pubkey: 'a' * 64, name: 'Ginger Nitware');
+      await store.recordMatch(pubkey: 'b' * 64, name: 'Proflit Fustion');
+
+      const ownSeat = 'Luchyo Adams';
+      const roomTopic = 'K9FQVX';
+
+      final reporter = CrashReporter(
+        reportPath: () async => '${temp.path}/crash_report.txt',
+      );
+      CrashReporter.instance = reporter;
+      try {
+        final registered = CrashReporter.registerOwnSensitive(
+          friends: store,
+          ownSeatName: ownSeat,
+          roomTopic: roomTopic,
+        );
+        expect(
+          registered,
+          containsAll(<String>{
+            'Ginger Nitware',
+            'Proflit Fustion',
+            ownSeat,
+            roomTopic,
+          }),
+        );
+
+        final error = StateError(
+          "reseat failed: friend 'Ginger Nitware' would not join seat "
+          "'Luchyo Adams' in room K9FQVX while Proflit Fustion watched",
+        );
+        final report = reporter.formatReport(error, StackTrace.current);
+
+        // Still a useful report: the framework error type survives.
+        expect(report, contains('StateError'));
+        expect(report, contains('[redacted]'));
+
+        // Not one substring of the user's own data survives.
+        for (final marker in [
+          'Ginger Nitware',
+          'Ginger',
+          'Nitware',
+          'Proflit Fustion',
+          'Proflit',
+          'Fustion',
+          ownSeat,
+          'Luchyo',
+          'Adams',
+          roomTopic,
+        ]) {
+          expect(report, isNot(contains(marker)), reason: 'leaked $marker');
+        }
+
+        // The lifecycle: clear forgets exactly what was registered.
+        CrashReporter.clearSensitive(registered);
+        for (final marker in [
+          'Ginger Nitware',
+          'Proflit Fustion',
+          ownSeat,
+          roomTopic,
+        ]) {
+          expect(reporter.sensitiveKeys, isNot(contains(marker)),
+              reason: 'held $marker');
+        }
+      } finally {
+        CrashReporter.instance = null;
       }
     },
   );

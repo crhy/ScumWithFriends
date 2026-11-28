@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../online/friends.dart';
+
 /// A plain-text crash report for uncaught errors that never carries room,
 /// game or audio content. A stranger who is sent the written file can never
 /// read an opponent's hand, seat names, peer ids, scores or captured audio:
@@ -39,6 +41,41 @@ class CrashReporter {
     final target = instance;
     if (target == null) return;
     target.sensitiveKeys.removeWhere((key) => values.contains(key));
+  }
+
+  /// This install's own privacy strings (f283): every saved friend nickname
+  /// in [friends], the local user's own seat display name [ownSeatName] and
+  /// the room/invite topic string [roomTopic]. A crash report can echo the
+  /// user's own data just as easily as an opponent's, so the same scrubber
+  /// must know it.
+  static Set<String> ownSensitiveStrings({
+    FriendsStore? friends,
+    String? ownSeatName,
+    String? roomTopic,
+  }) =>
+  {
+    if (friends != null)
+      for (final friend in friends.friends)
+        if (friend.name.trim().isNotEmpty) friend.name,
+    if (ownSeatName?.trim().isNotEmpty ?? false) ownSeatName!.trim(),
+    if (roomTopic?.trim().isNotEmpty ?? false) roomTopic!.trim(),
+  };
+
+  /// Register the local user's own privacy strings through
+  /// [registerSensitive] and return the exact set, so the caller can hand
+  /// it to [clearSensitive] once the store/room it came from goes away.
+  static Set<String> registerOwnSensitive({
+    FriendsStore? friends,
+    String? ownSeatName,
+    String? roomTopic,
+  }) {
+    final values = ownSensitiveStrings(
+      friends: friends,
+      ownSeatName: ownSeatName,
+      roomTopic: roomTopic,
+    );
+    registerSensitive(values);
+    return values;
   }
 
   /// Resolves the file path the report is written to, or returns null to skip
