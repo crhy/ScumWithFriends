@@ -65,6 +65,11 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   List<SignalingPeer> peers = [];
   final Set<String> gameChannelReadyPeers = {};
 
+  /// This guest's own outbound command number: the host keeps the highest it
+  /// has seen for this seat and drops any command that is not strictly
+  /// greater, so a reconnect replay cannot apply a move twice.
+  int _outboundSeq = 0;
+
   /// Humans in this room (id -> name); every one is saved to the local
   /// friends store once the match is over.
   final Map<String, String> _matchHumans = {};
@@ -381,6 +386,10 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     if (isHost) {
       await hostGame?.submitCommand(0, payload);
     } else {
+      // A guest speaks the host's protocol version and numbers its own
+      // commands so the host can drop anything replayed or out of order.
+      payload['protocolVersion'] = ScumNetworkHost.protocolVersion;
+      payload['seq'] = ++_outboundSeq;
       final sent = await mesh?.sendGameToHost(payload) ?? false;
       if (!sent && mounted) {
         setState(

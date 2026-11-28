@@ -218,11 +218,22 @@ class ScumNetworkHost {
   /// window does a cat take the seat over.
   static const seatGrace = Duration(seconds: 45);
 
+  /// The online game protocol this host speaks. Every host->peer message
+  /// carries it, and every peer->host `game_command` must carry the same
+  /// value; a command with a missing or mismatched version is ignored. Peers
+  /// on another version are, by design, spoken to as if they were not there.
+  static const protocolVersion = 1;
+
   final Random rng;
   final ScumTransport transport;
   late final ScumMatch match;
   late List<OnlineSeat> seats;
   final Map<String, int> _seatByPeer = {};
+  // Highest inbound sequence number accepted for each seat. A peer numbers its
+  // own commands; the host keeps the highest per seat and drops anything not
+  // strictly greater (duplicate/out-of-order replays). Cleared when the seat
+  // is released (disconnect/expiry), so a fresh peer starts clean.
+  final Map<int, int> _lastSeqBySeat = {};
   final Map<String, Timer> _graceTimers = {};
   final Duration _graceWindow;
   final _localViews = StreamController<OnlineScumView>.broadcast();
@@ -360,6 +371,7 @@ class ScumNetworkHost {
       if (seat == 0) continue;
       await transport.send(peerId, {
         'type': 'game_state',
+        'protocolVersion': protocolVersion,
         'view': viewForSeat(seat).toJson(),
       });
     }
@@ -371,6 +383,19 @@ class ScumNetworkHost {
   ) async {
     final seat = _seatByPeer[peerId];
     if (seat == null || message['type'] != 'game_command') return;
+    // Protocol version: a command that does not carry the host's version is
+    // ignored, exactly like today's malformed messages - no game_error, no
+    // throw to the room. Peers that never negotiate a version never act.
+    if (message['protocolVersion'] != protocolVersion) return;
+    // Sequence: the peer numbers its own commands. The host keeps the highest
+    // accepted for this seat and drops any command whose seq is not strictly
+    // greater, so a duplicate or out-of-order replay applies at most once.
+    final seq = message['seq'];
+    if (seq is int) {
+      final last = _lastSeqBySeat[seat];
+      if (last != null && seq <= last) return;
+      _lastSeqBySeat[seat] = seq;
+    }
     await submitCommand(seat, message);
   }
 
@@ -414,6 +439,7 @@ class ScumNetworkHost {
       } else if (peerId != null) {
         await transport.send(peerId, {
           'type': 'game_error',
+          'protocolVersion': protocolVersion,
           'message': error.toString(),
         });
       }
@@ -531,6 +557,9 @@ class ScumNetworkHost {
     _graceTimers.remove(peerId)?.cancel();
     final seat = _seatByPeer.remove(peerId);
     if (seat == null || seat == 0) return;
+    // The seat is released: forget its sequence counter so the next occupant
+    // (a cat, or a fresh join after a real reconnect) starts clean.
+    _lastSeqBySeat.remove(seat);
     final old = seats[seat];
     seats[seat] = old.asCat(
       catName: _catNames[old.catImageIndex % _catNames.length],
