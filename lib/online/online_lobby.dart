@@ -11,6 +11,7 @@ import 'package:scum_with_friends/common_ui.dart' show catImageForIndex;
 
 import 'discover.dart';
 import 'friends.dart';
+import 'host_snapshot.dart';
 import 'identity.dart';
 import 'online_call.dart';
 import 'peer_mesh.dart';
@@ -92,6 +93,12 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
 
   ScumNetworkHost? hostGame;
   OnlineScumView? view;
+
+  /// Host-migration seam (f261): the latest `host_snapshot` this guest has
+  /// validated while it is the elected successor. The host-migration task
+  /// consumes it for the takeover; it is never applied to [view].
+  Map<String, dynamic>? _hostSnapshotForMigration;
+  int? _hostSnapshotSeq;
 
   bool connecting = false;
   bool gameStarted = false;
@@ -341,6 +348,19 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
               packet.message['message'] as String? ??
               'The host rejected that action.';
         });
+        break;
+      case 'host_snapshot':
+        // Host-migration groundwork (f261). An elected successor keeps the
+        // latest validated canonical snapshot for the host-migration task
+        // that will one day take the room over. It is never applied to the
+        // local game view and never forwarded on.
+        final hostPeerId = room?.hostId;
+        if (hostPeerId != null &&
+            packet.peerId == hostPeerId &&
+            validateSnapshot(packet.message, hostPeerId, _hostSnapshotSeq)) {
+          _hostSnapshotForMigration = packet.message;
+          _hostSnapshotSeq = packet.message['seq'] as int;
+        }
         break;
     }
   }

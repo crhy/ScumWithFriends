@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scum_with_friends/cards/card.dart';
+import 'package:scum_with_friends/online/host_snapshot.dart';
 import 'package:scum_with_friends/online/scum_network.dart';
 import 'package:scum_with_friends/online/scum_transport.dart';
 
@@ -38,6 +39,12 @@ class OnlineGuestClient {
   // The guest numbers its own commands; the host keeps the highest it has
   // seen for this seat and drops any command not strictly greater.
   int _seq = 0;
+
+  // f261 groundwork: the elected successor guest is fed the canonical
+  // host_snapshot messages. A guest validates and stores them for a future
+  // host migration and never applies one to its view.
+  int? lastSnapshotSeq;
+  final snapshotSeqs = <int>[];
 
   void register(InMemoryScumTransport transport) {
     transport.registerPeer(peerId, handle);
@@ -82,6 +89,12 @@ class OnlineGuestClient {
         view = delivered;
       case 'game_error':
         errors.add(message['message'] as String);
+      case 'host_snapshot':
+        if (validateSnapshot(message, host.seats[0].peerId!, lastSnapshotSeq)) {
+          lastSnapshotSeq = message['seq'] as int;
+          snapshotSeqs.add(lastSnapshotSeq!);
+        }
+        break;
       default:
         violations.add('guest $peerId received an unexpected message type: '
             '${message['type']}');
@@ -333,6 +346,16 @@ void main() {
           .toSet(),
       {'game_state', 'game_error'},
     );
+
+    // f261 groundwork: Alice ('alice-peer' < 'bob-peer') is the lowest human
+    // guest, hence the elected successor, and she alone is fed the canonical
+    // snapshots, with strictly increasing seqs (no duplicate, no decrease).
+    // Bob gets none before his leave and none as a cat.
+    expect(alice.snapshotSeqs, isNotEmpty);
+    for (var i = 1; i < alice.snapshotSeqs.length; i++) {
+      expect(alice.snapshotSeqs[i], greaterThan(alice.snapshotSeqs[i - 1]));
+    }
+    expect(bob.snapshotSeqs, isEmpty);
 
     // Guests were active: each received many filtered views, each for its own
     // seat only (privacy was verified on every delivery above).
