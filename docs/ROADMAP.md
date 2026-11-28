@@ -57,6 +57,8 @@
 - Automated release artifacts in GitHub Actions.
 - Crash reporting designed to exclude room/game/audio content.
 
+Desktop bundle artifacts now ship from CI (f267): the `linux` job builds and uploads the Linux debug bundle (also gate-verified on Linux dev machines), and the `macos` job builds and uploads the unsigned macOS `--debug` app on GitHub's macOS runners only; the Linux Flatpak, Windows package and macOS signing/notarization items below stay pending.
+
 ## Later, only if wanted
 
 - ~~Friends~~ shipped locally in sw04 (pubkey-based, never an account).

@@ -36,6 +36,28 @@ jobs:
           path: build/app/outputs/flutter-apk/*.apk
           if-no-files-found: error
 
+  linux:
+    name: Linux bundle (ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      # flutter build linux needs the GTK toolchain; the ubuntu runner has
+      # clang/cmake/ninja but not the GTK dev headers. (flutter_webrtc only
+      # WARNs that libpulse dev is missing, which drops system-audio loopback
+      # capture but leaves the bundle building.)
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev liblzma-dev
+      - run: flutter pub get
+      - run: flutter build linux --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scum-debug-linux
+          path: build/linux/x64/debug/bundle/
+          if-no-files-found: error
+
   ios:
     name: iOS app (macOS)
     runs-on: macos-latest
@@ -53,5 +75,27 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: scum-runner-app
+          path: Runner.app.zip
+          if-no-files-found: error
+
+  macos:
+    name: macOS app (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # macOS can only be built on its own runner; Xcode lives on GitHub's
+      # macOS runners, so this build cannot be verified offline on this Linux
+      # machine. No signing identity in this repo, so the --debug app is
+      # uploaded unsigned and zipped; macOS signing/notarization stays pending.
+      - run: flutter build macos --debug
+      - run: ditto -c -k --keepParent build/macos/build/Debug/Runner.app Runner.app.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scum-debug-macos
           path: Runner.app.zip
           if-no-files-found: error
