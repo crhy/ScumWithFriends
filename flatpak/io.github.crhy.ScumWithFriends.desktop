@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Scum With Friends
+GenericName=Card Game
+Comment=Play Scum online with friends, cats in empty seats, and encrypted voice chat
+Exec=ScumWithFriends
+Icon=io.github.crhy.ScumWithFriends
+Terminal=false
+Categories=Game;CardGame;
+StartupWMClass=scum_with_friends

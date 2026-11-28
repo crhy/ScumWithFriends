@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.crhy.ScumWithFriends</id>
+  <name>Scum With Friends</name>
+  <summary>Play Scum online with friends, cats in empty seats, encrypted voice</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description>
+    <p>Private four-seat Scum for 1-4 people: host a room, share the code, and
+    play online. Every empty seat is taken by one of the Cards With Cats card
+    players, and a cat takes over the moment a friend drops.</p>
+    <p>Voice and seat video run encrypted over WebRTC, fully peer-to-peer:
+    signaling rides public Nostr relays, traversal uses public STUN, and there
+    is no server of ours and no account. The same proven Scum rules and AI as
+    Cards With Cats, on a card table that keeps every trick on screen.</p>
+  </description>
+  <launchable type="desktop-id">io.github.crhy.ScumWithFriends.desktop</launchable>
+  <url type="homepage">https://github.com/crhy/ScumWithFriends</url>
+  <url type="bugtracker">https://github.com/crhy/ScumWithFriends/issues</url>
+  <url type="vcs-browser">https://github.com/crhy/ScumWithFriends</url>
+  <developer id="io.github.crhy"><name>CRHY</name></developer>
+  <screenshots>
+    <screenshot type="default">
+      <image type="source">https://raw.githubusercontent.com/crhy/ScumWithFriends/master/screenshots/cards-with-cats-scum.png</image>
+      <caption>A Scum table with a clear player hand and centered play area</caption>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.1.0" date="2026-11-28" type="stable">
+      <description><p>The v0.1 vertical slice packaged for Linux: host/join private rooms and
+      Discover games with 1-3 strangers, cats filling every empty seat, encrypted WebRTC voice
+      and seat video peer-to-peer over public Nostr relays and public STUN, reconnect-to-seat
+      grace, host migration, and a friends list that lives only on your device. The Flatpak
+      needs network permission for signaling and media; no game state leaves the peers.</p></description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>

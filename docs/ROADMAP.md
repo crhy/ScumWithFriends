@@ -57,7 +57,7 @@
 - Automated release artifacts in GitHub Actions.
 - Crash reporting designed to exclude room/game/audio content.
 
-Desktop bundle artifacts now ship from CI (f267): the `linux` job builds and uploads the Linux debug bundle (also gate-verified on Linux dev machines), and the `macos` job builds and uploads the unsigned macOS `--debug` app on GitHub's macOS runners only; the Linux Flatpak, Windows package and macOS signing/notarization items below stay pending.
+Desktop bundle artifacts now ship from CI (f267): the `linux` job builds and uploads the Linux debug bundle (also gate-verified on Linux dev machines), and the `macos` job builds and uploads the unsigned macOS `--debug` app on GitHub's macOS runners only. Linux Flatpak packaging now ships from CI too (f276): the release `flatpak` job stages the Linux debug bundle as the manifest's `prebuilt` dir, validates the metainfo with `appstreamcli validate --strict`, and builds and uploads an installable `ScumWithFriends.flatpak` against the 25.08 freedesktop runtime (the real bundle build only proves on a GitHub runner, the only place with the Flathub runtime); the Windows package and macOS signing/notarization items below stay pending.
 
 ## Later, only if wanted
 
