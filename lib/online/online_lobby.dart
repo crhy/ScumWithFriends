@@ -421,131 +421,10 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     }
   }
 
-  Future<void> _showFriends() async {
-    final store = await FriendsStore.open();
-    if (!mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, refreshSheet) => SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Friends',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Everyone you have played a match with. Invites and '
-                  'everything else travel encrypted to their key.',
-                ),
-                const SizedBox(height: 8),
-                Flexible(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      for (final friend in store.friends)
-                        ListTile(
-                          leading: const Icon(Icons.person_outline),
-                          title: Text(friend.name),
-                          subtitle: Text(
-                            'Last played ${friend.lastPlayedAt.toString().split(' ').first}',
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (isHost && signaling != null && room != null)
-                                IconButton(
-                                  key: Key('invite_${friend.pubkey}'),
-                                  tooltip: 'Invite',
-                                  icon: const Icon(Icons.send),
-                                  onPressed: () async {
-                                    await signaling!.sendInvite(friend.pubkey);
-                                    if (!context.mounted) return;
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(
-                                        content: Text(
-                                          'Invite sent. Your friend sees it in '
-                                          'their app.',
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              IconButton(
-                                tooltip: 'Rename',
-                                icon: const Icon(Icons.edit),
-                                onPressed: () async {
-                                  final name = await _askName(friend.name);
-                                  if (name == null || name.trim().isEmpty) {
-                                    return;
-                                  }
-                                  await store.rename(
-                                    friend.pubkey,
-                                    name.trim(),
-                                  );
-                                  refreshSheet(() {});
-                                },
-                              ),
-                              IconButton(
-                                tooltip: 'Remove',
-                                icon: const Icon(Icons.delete_outline),
-                                onPressed: () async {
-                                  await store.remove(friend.pubkey);
-                                  refreshSheet(() {});
-                                },
-                              ),
-                            ],
-                          ),
-                        ),
-                      if (store.friends.isEmpty)
-                        const Padding(
-                          padding: EdgeInsets.all(12),
-                          child: Text(
-                            "No friends yet. Play an online match and "
-                            "everyone you played with ends up here.",
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Future<String?> _askName(String initial) => showDialog<String>(
-    context: context,
-    builder: (dialogContext) {
-      final controller = TextEditingController(text: initial);
-      return AlertDialog(
-        title: const Text('Rename friend'),
-        content: TextField(
-          controller: controller,
-          maxLength: 24,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(controller.text),
-            child: const Text('Save'),
-          ),
-        ],
-      );
-    },
+  Future<void> _showFriends() => showFriendsSheet(
+    context,
+    canInvite: isHost && signaling != null && room != null,
+    signaling: signaling,
   );
 
   Future<void> _copyRoomCode() async {
@@ -1720,3 +1599,147 @@ class _DeviceSheetState extends State<_DeviceSheet> {
     );
   }
 }
+
+/// The sw04 friends list: everyone you have played an online match with.
+/// Lists, renames and removes them; inside a hosted room `canInvite` also
+/// offers "Invite", which sends an encrypted invite to that friend's key.
+/// The start screen opens it without a room (list, rename, remove only).
+Future<void> showFriendsSheet(
+  BuildContext context, {
+  required bool canInvite,
+  SignalingClient? signaling,
+}) async {
+  final store = await FriendsStore.open();
+  if (!context.mounted) return;
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (sheetContext) => StatefulBuilder(
+      builder: (context, refreshSheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Friends',
+                key: Key('friends_sheet_title'),
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Everyone you have played a match with. Invites and '
+                'everything else travel encrypted to their key.',
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final friend in store.friends)
+                      ListTile(
+                        leading: const Icon(Icons.person_outline),
+                        title: Text(friend.name),
+                        subtitle: Text(
+                          'Last played ${friend.lastPlayedAt.toString().split(' ').first}',
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (canInvite && signaling != null)
+                              IconButton(
+                                key: Key('invite_${friend.pubkey}'),
+                                tooltip: 'Invite',
+                                icon: const Icon(Icons.send),
+                                onPressed: () async {
+                                  await signaling.sendInvite(friend.pubkey);
+                                  if (!context.mounted) return;
+                                  ScaffoldMessenger.of(
+                                    context,
+                                  ).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Invite sent. Your friend sees it in '
+                                        'their app.',
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            IconButton(
+                              key: Key('rename_${friend.pubkey}'),
+                              tooltip: 'Rename',
+                              icon: const Icon(Icons.edit),
+                              onPressed: () async {
+                                final name = await _askFriendName(
+                                  context,
+                                  friend.name,
+                                );
+                                if (name == null || name.trim().isEmpty) {
+                                  return;
+                                }
+                                await store.rename(
+                                  friend.pubkey,
+                                  name.trim(),
+                                );
+                                refreshSheet(() {});
+                              },
+                            ),
+                            IconButton(
+                              key: Key('remove_${friend.pubkey}'),
+                              tooltip: 'Remove',
+                              icon: const Icon(Icons.delete_outline),
+                              onPressed: () async {
+                                await store.remove(friend.pubkey);
+                                refreshSheet(() {});
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (store.friends.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Text(
+                          "No friends yet. Play an online match and "
+                          "everyone you played with ends up here.",
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+Future<String?> _askFriendName(BuildContext context, String initial) =>
+    showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        final controller = TextEditingController(text: initial);
+        return AlertDialog(
+          title: const Text('Rename friend'),
+          content: TextField(
+            controller: controller,
+            maxLength: 24,
+            autofocus: true,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(controller.text),
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );

@@ -135,9 +135,17 @@ class HomePage extends StatelessWidget {
                             ),
                           ),
                         ),
+                        const SizedBox(height: 12),
+                        _MenuButton(
+                          icon: Icons.people,
+                          label: 'Friends',
+                          onPressed: () =>
+                              showFriendsSheet(context, canInvite: false),
+                        ),
                         const SizedBox(height: 18),
                         const Text(
-                          'Online voice uses encrypted WebRTC audio. No account required.',
+                          'Voice and video use encrypted WebRTC, peer to '
+                          'peer, no account.',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 12),
                         ),

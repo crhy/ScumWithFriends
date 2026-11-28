@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dart_nostr/dart_nostr.dart';
 import 'package:flutter/material.dart';
@@ -68,6 +69,46 @@ void main() {
 
     expect(find.text('Play with Cats'), findsOneWidget);
     expect(find.text('Discover'), findsOneWidget);
+  });
+
+  testWidgets('the start screen offers Friends and opens the friends list',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'friendsListV1': jsonEncode([
+        {
+          'pubkey': 'aabbcc',
+          'name': 'Greet',
+          'lastPlayedAt': '2026-11-01T12:00:00.000',
+        },
+      ]),
+    });
+    await tester.pumpWidget(const ScumWithFriendsApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Friends'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Friends'));
+    await tester.tap(find.text('Friends'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('friends_sheet_title')), findsOneWidget);
+    expect(find.text('Greet'), findsOneWidget);
+    // No room is open from the start screen, so there is no Invite button.
+    expect(find.byTooltip('Invite'), findsNothing);
+  });
+
+  testWidgets('the footer says voice and video ride encrypted peer-to-peer media',
+      (tester) async {
+    await tester.pumpWidget(const ScumWithFriendsApp());
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining(
+        'Voice and video use encrypted WebRTC, peer to peer, no account.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Online voice uses'), findsNothing);
   });
 
   testWidgets('the searching screen counts players found and offers Cancel',
