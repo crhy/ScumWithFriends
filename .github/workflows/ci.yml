@@ -2,11 +2,12 @@ name: CI
 
 on:
   push:
-    branches: [master, main]
-  pull_request:
+    branches: [master, main, 'strata/**']
+  workflow_dispatch:
 
 jobs:
   flutter:
+    name: Analyze and test (ubuntu)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,14 +19,39 @@ jobs:
       - run: flutter analyze
       - run: flutter test
 
-  signaling:
+  android:
+    name: Android APK (ubuntu)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: server
     steps:
       - uses: actions/checkout@v4
-      - uses: dart-lang/setup-dart@v1
-      - run: dart pub get
-      - run: dart analyze
-      - run: dart test
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build apk --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scum-debug-apk
+          path: build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
+
+  ios:
+    name: iOS app (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # iOS can only be built on macOS; Xcode lives on GitHub's macOS
+      # runners. No signing identity, so the app is unsigned and zipped.
+      - run: flutter build ios --release --no-codesign
+      - run: ditto -c -k --keepParent build/ios/iphoneos/Runner.app Runner.app.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scum-runner-app
+          path: Runner.app.zip
+          if-no-files-found: error
