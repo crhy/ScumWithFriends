@@ -97,7 +97,16 @@ Calls behave like any other video chat:
   voice-only - the seat shows an avatar and the game never crashes. If mic
   permission is denied, game continues and the UI says voice is off.
 - Never automatically record.
-- Later: push-to-talk, speaking-indicator refinement, FrameCryptor E2EE
+- Push-to-talk: a words-labelled toggle ("Push-to-talk: on/off") next to the
+  mic controls turns it on, remembered with your call defaults like your
+  devices. With the option on the microphone is muted by default and live
+  ONLY while you press and hold the Talk button; the button states the mode
+  in words - "mic off (push-to-talk)" when idle, "holding to talk" while
+  held - never colour alone. The hold wins over your own mute only during
+  the hold, and releasing the button re-mutes. Opponents' seats follow your
+  announced `call_state` micOn, so they see when you are live. With the
+  option off the microphone behaves exactly as before.
+- Later: speaking-indicator refinement, FrameCryptor E2EE
   verification phrase.
 
 ## Disconnect behavior

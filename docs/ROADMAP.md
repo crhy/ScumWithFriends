@@ -37,7 +37,7 @@
 - App-layer FrameCryptor voice E2EE and verification phrase.
 - Voice activity indicators.
 - Bluetooth/speaker output selector where platform APIs permit.
-- Push-to-talk option.
+- [x] Push-to-talk option (with it on the mic is muted by default and live only while the Talk button is held; persisted with the call defaults).
 - Background/lock-screen audio behavior on mobile.
 - Network quality indicator.
 - [x] Protocol versioning and sequence numbers (protocolVersion = 1; every host message carries it and a game_command without it is ignored; a per-seat seq drops replayed/out-of-order commands).

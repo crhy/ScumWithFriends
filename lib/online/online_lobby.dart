@@ -19,6 +19,18 @@ import 'signaling_client.dart';
 
 enum OnlineLobbyMode { host, join }
 
+/// Persisted with the other call defaults: when true, the microphone is
+/// muted by default and live only while the Talk button is held
+/// (docs/UX.md "Voice and video").
+const String kPrefPushToTalk = 'callPushToTalk';
+
+/// Persist the push-to-talk option with the other call defaults, so the
+/// next call starts with it (like the remembered device selections).
+Future<void> _rememberPushToTalk(OnlineCall call) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool(kPrefPushToTalk, call.pushToTalk);
+}
+
 class OnlineLobbyPage extends StatefulWidget {
   final OnlineLobbyMode mode;
 
@@ -152,6 +164,11 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
       final callPrefs = await SharedPreferences.getInstance();
       peerMesh.preferredMicDeviceId = callPrefs.getString(_prefMicDevice);
       peerMesh.preferredCameraDeviceId = callPrefs.getString(_prefCameraDevice);
+
+      // Push-to-talk is applied before start so the very first capture is
+      // already muted: with the option on the mic is live only while the
+      // Talk button is held.
+      await peerMesh.setPushToTalk(callPrefs.getBool(kPrefPushToTalk) == true);
 
       // Attach mesh/game listeners before start so microphone errors or a fast
       // host game-state message cannot be lost while WebRTC initializes.
@@ -523,6 +540,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     final left = call.callLeft;
     final bothOff = call.micMuted && !call.cameraEnabled;
     return [
+      if (call.pushToTalk) _TalkButton(call: call),
       IconButton(
         key: const Key('mic_toggle'),
         tooltip: call.micMuted ? 'Unmute microphone' : 'Mute microphone',
@@ -532,6 +550,20 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
           setState(() {});
         },
         icon: Icon(call.micMuted ? Icons.mic_off : Icons.mic),
+      ),
+      TextButton.icon(
+        key: const Key('push_to_talk_toggle'),
+        onPressed: () {
+          unawaited(call.setPushToTalk(!call.pushToTalk));
+          unawaited(_rememberPushToTalk(call));
+          setState(() {});
+        },
+        icon: Icon(
+          call.pushToTalk ? Icons.radio_button_on : Icons.radio_button_off,
+        ),
+        label: Text(
+          call.pushToTalk ? 'Push-to-talk: on' : 'Push-to-talk: off',
+        ),
       ),
       if (call.cameraAvailable)
         IconButton(
@@ -997,11 +1029,25 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (call.pushToTalk) _TalkButton(call: call),
               IconButton(
                 key: const Key('self_mic'),
                 tooltip: call.micMuted ? 'Unmute' : 'Mute',
                 onPressed: () => call.setMuted(!call.micMuted),
                 icon: Icon(call.micMuted ? Icons.mic_off : Icons.mic),
+              ),
+              TextButton(
+                key: const Key('self_push_to_talk'),
+                onPressed: () {
+                  unawaited(call.setPushToTalk(!call.pushToTalk));
+                  unawaited(_rememberPushToTalk(call));
+                  setState(() {});
+                },
+                child: Text(
+                  call.pushToTalk
+                      ? 'Push-to-talk: on'
+                      : 'Push-to-talk: off',
+                ),
               ),
               if (call.cameraAvailable)
                 IconButton(
@@ -1453,6 +1499,54 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
                   ),
               ],
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Hold-to-talk control, shown only while the push-to-talk option is on.
+/// Press and hold (pointer down/up, with cancel) makes the microphone
+/// live for exactly the hold. The state is in words, never colour alone:
+/// "holding to talk" while held, "mic off (push-to-talk)" when idle.
+class _TalkButton extends StatefulWidget {
+  final OnlineCall call;
+
+  const _TalkButton({required this.call});
+
+  @override
+  State<_TalkButton> createState() => _TalkButtonState();
+}
+
+class _TalkButtonState extends State<_TalkButton> {
+  bool _held = false;
+
+  void _hold(bool held) {
+    if (_held != held) setState(() => _held = held);
+    unawaited(widget.call.setTalkHeld(held));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      key: const Key('talk_button'),
+      onPointerDown: (_) => _hold(true),
+      onPointerUp: (_) => _hold(false),
+      onPointerCancel: (_) => _hold(false),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: Theme.of(context).dividerColor),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(_held ? Icons.mic : Icons.mic_off, size: 18),
+            const SizedBox(width: 6),
+            Text(_held ? 'holding to talk' : 'mic off (push-to-talk)'),
           ],
         ),
       ),
