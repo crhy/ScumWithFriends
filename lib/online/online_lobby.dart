@@ -1257,7 +1257,8 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
                 ),
                 subtitle: Text(
                   '${v.roleNames.length == v.seats.length ? v.roleNames[i] : _roleForSeat(v, i)}  |  ${v.handCounts[i]} cards'
-                  '${v.seats[i].away ? '  |  away' : ''}',
+                  '${v.seats[i].away ? '  |  away' : ''}'
+                  '${_networkWord(v, i)}',
                 ),
                 trailing: Text(
                   '${v.scores[i]} pts',
@@ -1270,8 +1271,25 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
     );
   }
 
-  String _roleForSeat(OnlineScumView v, int seat) {
-    // The local role is explicit. Other roles can be inferred from finish
+  /// Words for a human seat's link quality; silent until it is measured (and
+  /// for the local seat, cats, away seats, or when there is no call). Never
+  /// colour alone - the lobby always says good / fair / poor in words.
+  String _networkWord(OnlineScumView v, int seat) {
+    final call = widget.call;
+    final peerId = v.seats[seat].peerId;
+    if (call == null ||
+        peerId == null ||
+        v.seats[seat].isCat ||
+        v.seats[seat].away ||
+        seat == v.localSeat) {
+      return '';
+    }
+    final quality = call.stateFor(peerId).network;
+    if (quality == NetworkQuality.unknown) return '  |  measuring';
+    return '  |  network: ${quality.name}';
+  }
+
+  String _roleForSeat(OnlineScumView v, int seat) {    // The local role is explicit. Other roles can be inferred from finish
     // positions only after a round, so use neutral labels unless local.
     if (seat == v.localSeat) return v.role;
     final finish = v.finishPositions[seat];
@@ -1591,6 +1609,8 @@ class _PeerSheetState extends State<_PeerSheet> {
               if (!state.micOn) 'Muted',
               if (!state.cameraOn) 'Camera off',
               if (state.speaking) 'Speaking',
+              if (state.network != NetworkQuality.unknown)
+                'network: ${state.network.name}',
             ].join(' - '),
           ),
           SwitchListTile(

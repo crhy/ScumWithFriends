@@ -91,6 +91,12 @@ Calls behave like any other video chat:
   only, or adjust their volume. Nobody else is affected.
 - Their seat shows their announced mic/camera state and lights up while they
   speak (voice activity from inbound audio stats).
+- Each opponent's link is worded in the scoreboard and the seat's call sheet:
+  "network: good / fair / poor", read from that peer's live WebRTC stats
+  (round-trip time, packet loss and available bitrate). The word has
+  hysteresis, so one blip does not flip it and a flapping or still-measuring
+  link never reads "good" - it is fair/poor, or silent until first measured.
+  Always in words, never colour alone.
 - Switch camera (front/back on phones) and pick mic/camera/speaker where the
   platform allows; the app remembers your devices and mic/camera defaults.
 - If camera permission is denied or the device has no camera, the call is

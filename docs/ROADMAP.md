@@ -39,7 +39,7 @@
 - Bluetooth/speaker output selector where platform APIs permit.
 - [x] Push-to-talk option (with it on the mic is muted by default and live only while the Talk button is held; persisted with the call defaults).
 - Background/lock-screen audio behavior on mobile.
-- Network quality indicator.
+- [x] Network quality indicator (each peer's link is worded good/fair/poor from its live stats, with hysteresis so a flaky link never reads good; f258).
 - [x] Protocol versioning and sequence numbers (protocolVersion = 1; every host message carries it and a game_command without it is ignored; a per-seat seq drops replayed/out-of-order commands).
 
 ## v0.3 - release engineering

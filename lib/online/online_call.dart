@@ -2,6 +2,11 @@ import 'dart:async';
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+/// The words shown for one peer's link. Hysteresis (see
+/// `lib/online/network_quality.dart`) keeps these stable: a flaky or
+/// still-measuring link is never shown as `good`.
+enum NetworkQuality { unknown, poor, fair, good }
+
 /// What a seat knows about one human opponent's part of the call.
 class PeerCallState {
   /// Their microphone is on (announced over the call state channel).
@@ -22,6 +27,9 @@ class PeerCallState {
   /// Local playback volume for them, 0..1.
   final double volume;
 
+  /// Words for their link quality (unknown until measured; see NetworkQuality).
+  final NetworkQuality network;
+
   const PeerCallState({
     this.micOn = true,
     this.cameraOn = false,
@@ -29,6 +37,7 @@ class PeerCallState {
     this.mutedForYou = false,
     this.videoHiddenForYou = false,
     this.volume = 1.0,
+    this.network = NetworkQuality.unknown,
   });
 
   PeerCallState copyWith({
@@ -38,6 +47,7 @@ class PeerCallState {
     bool? mutedForYou,
     bool? videoHiddenForYou,
     double? volume,
+    NetworkQuality? network,
   }) {
     return PeerCallState(
       micOn: micOn ?? this.micOn,
@@ -46,6 +56,7 @@ class PeerCallState {
       mutedForYou: mutedForYou ?? this.mutedForYou,
       videoHiddenForYou: videoHiddenForYou ?? this.videoHiddenForYou,
       volume: volume ?? this.volume,
+      network: network ?? this.network,
     );
   }
 }

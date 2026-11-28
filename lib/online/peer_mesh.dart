@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'online_call.dart';
+import 'network_quality.dart';
 import 'scum_transport.dart';
 import 'signaling_client.dart';
 
@@ -52,6 +53,12 @@ class PeerMesh implements ScumTransport, OnlineCall {
   final Map<String, MediaStreamTrack> _remoteVideoTracks = {};
   final Map<String, RTCVideoRenderer> _videoRenderers = {};
   final Map<String, PeerCallState> _callStates = {};
+  final Map<String, NetworkQualityEvaluator> _qualityEvaluators = {};
+
+  /// Test seam: when set, the per-peer link numbers come from here instead of
+  /// WebRTC, and these peer ids are polled for quality even without a live
+  /// connection, so the network-quality path needs no network at all.
+  Map<String, PeerLinkStats>? _testStats;
   RTCVideoRenderer? _selfRenderer;
   Timer? _speakingTimer;
 
@@ -608,6 +615,17 @@ class PeerMesh implements ScumTransport, OnlineCall {
     if (track != null) track.enabled = !_callLeft && !_micSilenced;
   }
 
+  /// Test seam: stand in for the per-peer WebRTC stats (null to clear) so the
+  /// network-quality path can be driven without any WebRTC connection. Each
+  /// poll feeds the given numbers for that peer to the evaluator.
+  void setLinkStatsForTest(Map<String, PeerLinkStats>? stats) {
+    _testStats = stats;
+  }
+
+  /// Test hook: run one poll cycle (speaking + link quality) on demand. With
+  /// no live peers and the stats seam set, this touches no WebRTC at all.
+  Future<void> pollForTest() => _pollSpeaking();
+
   void toggleMuted() {
     unawaited(setMuted(!_muted));
   }
@@ -774,6 +792,21 @@ class PeerMesh implements ScumTransport, OnlineCall {
       }
     }
 
+    // Per-peer link quality, on the same poll cadence. With the test seam set
+    // the numbers come from it (and the peer need not have a live connection);
+    // otherwise they are read from the live WebRTC stats.
+    final qualityIds = <String>{
+      ..._peers.keys,
+      if (_testStats != null) ..._testStats!.keys,
+    };
+    for (final peerId in qualityIds) {
+      try {
+        await _updateQuality(peerId, _peers[peerId]);
+      } catch (_) {
+        // Stats are unavailable mid-negotiation; try again next second.
+      }
+    }
+
     try {
       double level = 0;
       for (final sender in _audioSenders.values) {
@@ -792,8 +825,78 @@ class PeerMesh implements ScumTransport, OnlineCall {
         _selfSpeaking = speaking;
         _emit({'type': 'self_speaking', 'speaking': speaking});
       }
-    } catch (_) {
-      // Older native stats have no audioLevel; self speaking stays false.
+      } catch (_) {
+        // Older native stats have no audioLevel; self speaking stays false.
+      }
+  }
+
+  /// Reads the live WebRTC stats for one peer: the candidate-pair carries
+  /// round-trip time and available outgoing bitrate, the inbound-rtp report
+  /// carries the lost/received packet counts. Missing numbers are left null.
+  Future<PeerLinkStats?> _readLinkStats(RTCPeerConnection pc) async {
+    double? roundTripMs;
+    double? availableBitrate;
+    double? packetsLost;
+    double? packetsReceived;
+    for (final report in await pc.getStats()) {
+      if (report.type == 'candidate-pair') {
+        // currentRoundTripTime is in seconds.
+        final roundTripTime = double.tryParse(
+          report.values['currentRoundTripTime']?.toString() ?? '',
+        );
+        if (roundTripTime != null) roundTripMs = roundTripTime * 1000;
+        final bitrate = double.tryParse(
+          report.values['availableOutgoingBitrate']?.toString() ?? '',
+        );
+        if (bitrate != null) availableBitrate = bitrate;
+      } else if (report.type == 'inbound-rtp') {
+        final lost = double.tryParse(
+          report.values['packetsLost']?.toString() ?? '',
+        );
+        if (lost != null) packetsLost = (packetsLost ?? 0) + lost;
+        final received = double.tryParse(
+          report.values['packetsReceived']?.toString() ?? '',
+        );
+        if (received != null) packetsReceived = (packetsReceived ?? 0) + received;
+      }
+    }
+    double? lostFraction;
+    if (packetsLost != null && packetsReceived != null) {
+      final total = packetsLost + packetsReceived;
+      if (total > 0) lostFraction = packetsLost / total;
+    }
+    if (roundTripMs == null && availableBitrate == null && lostFraction == null) {
+      return null;
+    }
+    return PeerLinkStats(
+      roundTripMs: roundTripMs,
+      lostFraction: lostFraction,
+      availableBitrateBps: availableBitrate,
+    );
+  }
+
+  /// Pushes one peer's latest link numbers through the evaluator and, when the
+  /// word changes, stores it in the peer state and emits a peer_quality event
+  /// beside peer_speaking.
+  Future<void> _updateQuality(String peerId, RTCPeerConnection? pc) async {
+    PeerLinkStats? stats;
+    if (_testStats != null) {
+      stats = _testStats![peerId];
+    } else if (pc != null) {
+      stats = await _readLinkStats(pc);
+    }
+    if (stats == null) return; // nothing measured yet: the word stays unknown
+    final evaluator =
+        _qualityEvaluators.putIfAbsent(peerId, NetworkQualityEvaluator.new);
+    final previous = _state(peerId).network;
+    final quality = evaluator.update(stats);
+    if (quality != previous) {
+      _setPeerState(peerId, _state(peerId).copyWith(network: quality));
+      _emit({
+        'type': 'peer_quality',
+        'peerId': peerId,
+        'quality': quality.name,
+      });
     }
   }
 
