@@ -35,6 +35,10 @@ class OnlineGuestClient {
   final stateMessages = <OnlineScumView>[];
   final errors = <String>[];
 
+  // The guest numbers its own commands; the host keeps the highest it has
+  // seen for this seat and drops any command not strictly greater.
+  int _seq = 0;
+
   void register(InMemoryScumTransport transport) {
     transport.registerPeer(peerId, handle);
   }
@@ -85,10 +89,12 @@ class OnlineGuestClient {
   }
 
   Future<void> sendCommand(Map<String, dynamic> command) {
-    return host.acceptPeerMessage(
-      peerId,
-      <String, dynamic>{'type': 'game_command', ...command},
-    );
+    return host.acceptPeerMessage(peerId, <String, dynamic>{
+      'type': 'game_command',
+      'protocolVersion': ScumNetworkHost.protocolVersion,
+      'seq': ++_seq,
+      ...command,
+    });
   }
 }
 

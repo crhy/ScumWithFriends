@@ -174,6 +174,7 @@ void main() {
     // The guest may never advance rounds mid-round.
     await host.acceptPeerMessage('guest-peer', {
       'type': 'game_command',
+      'protocolVersion': ScumNetworkHost.protocolVersion,
       'command': 'next_round',
     });
     var errors = send.to('guest-peer');
@@ -184,6 +185,7 @@ void main() {
     // Unknown command types are rejected with a game_error.
     await host.acceptPeerMessage('guest-peer', {
       'type': 'game_command',
+      'protocolVersion': ScumNetworkHost.protocolVersion,
       'command': 'drop_game',
     });
     errors = send.to('guest-peer');
@@ -200,6 +202,7 @@ void main() {
     expect(host.match.currentRound.currentPlayerIndex(), isNot(1));
     await host.acceptPeerMessage('guest-peer', {
       'type': 'game_command',
+      'protocolVersion': ScumNetworkHost.protocolVersion,
       'command': 'play',
       'cards': '3S',
     });
@@ -255,6 +258,7 @@ void main() {
     expect(guestView.legalPlays, isNotEmpty);
     await host.acceptPeerMessage('guest-peer', {
       'type': 'game_command',
+      'protocolVersion': ScumNetworkHost.protocolVersion,
       'command': 'play',
       'cards': guestView.legalPlays.first,
     });
