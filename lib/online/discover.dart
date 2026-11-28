@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../diagnostics/crash_report.dart';
 import 'identity.dart';
 import 'signaling_client.dart';
 
@@ -119,6 +120,12 @@ class DiscoverSession {
   StreamSubscription<Map<String, dynamic>>? _eventsSub;
   Timer? _tickTimer;
   Timer? _heartbeatTimer;
+  /// The Discover display names this session registered with the crash
+  /// reporter (f285): a seeker's name is published long before it joins a
+  /// room, so a crash while still gathering strangers could echo it. The
+  /// session holds exactly these out of reports and forgets them when the
+  /// attempt finishes.
+  final Set<String> _registeredStrangerNames = {};
   DateTime _startedAt = DateTime.now();
   bool _done = false;
   bool _committed = false;
@@ -205,12 +212,21 @@ class DiscoverSession {
         final now = DateTime.now();
         final seen = _seekers[pubkey];
         if (seen == null) {
-          _seekers[pubkey] = DiscoverSeeker(
+          final newSeeker = DiscoverSeeker(
             pubkey: pubkey,
             name: seek['name'] as String? ?? 'Stranger',
             firstSeenAt: now,
             lastSeenAt: now,
           );
+          _seekers[pubkey] = newSeeker;
+          // f285: this stranger may never join a room, so the lobby's
+          // opponent path (f279) never sees this name. Register it while
+          // the attempt runs so a crash that names it is scrubbed; repeat
+          // sightings add nothing.
+          if (newSeeker.name.isNotEmpty) {
+            CrashReporter.registerSensitive([newSeeker.name]);
+            _registeredStrangerNames.add(newSeeker.name);
+          }
         } else {
           seen.lastSeenAt = now;
         }
@@ -358,5 +374,12 @@ class DiscoverSession {
     _heartbeatTimer?.cancel();
     _tickTimer = null;
     _heartbeatTimer = null;
+    // The single shared finish point for host/join/cancel/fail: forget
+    // exactly the strangers this session saw. No Discover display name
+    // outlives the attempt; matching/hosting/voice behaviour is untouched.
+    if (_registeredStrangerNames.isNotEmpty) {
+      CrashReporter.clearSensitive(_registeredStrangerNames);
+      _registeredStrangerNames.clear();
+    }
   }
 }
