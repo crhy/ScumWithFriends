@@ -93,7 +93,7 @@ jobs:
       # machine. No signing identity in this repo, so the --debug app is
       # uploaded unsigned and zipped; macOS signing/notarization stays pending.
       - run: flutter build macos --debug
-      - run: ditto -c -k --keepParent build/macos/build/Debug/Runner.app Runner.app.zip
+      - run: app=$(find build/macos/Build/Products -maxdepth 2 -name "*.app" -print -quit); test -n "$app"; ditto -c -k --keepParent "$app" Runner.app.zip
       - uses: actions/upload-artifact@v4
         with:
           name: scum-debug-macos
