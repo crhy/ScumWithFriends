@@ -103,7 +103,24 @@ abstract class OnlineCall {
   bool get selfSpeaking;
   bool get callLeft;
 
+  /// Push-to-talk option: when on, the microphone is muted by default and
+  /// live only while [setTalkHeld] says it is held.
+  bool get pushToTalk;
+
+  /// True while the Talk button is currently held down.
+  bool get talkHeld;
+
   Future<void> setMuted(bool muted);
+
+  /// Turn push-to-talk on or off. With it on the mic is muted by default;
+  /// with it off the mute button behaves exactly as before.
+  Future<void> setPushToTalk(bool enabled);
+
+  /// Hold (true) or release (false) the Talk button. Only meaningful while
+  /// push-to-talk is on: the hold wins over the user's own mute during the
+  /// hold, and releasing re-mutes.
+  Future<void> setTalkHeld(bool held);
+
   Future<void> setCameraEnabled(bool enabled);
 
   /// Restart capture after leaveCall (or a denied permission retry).

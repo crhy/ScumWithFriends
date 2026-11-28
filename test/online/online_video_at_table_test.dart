@@ -67,6 +67,22 @@ class FakeOnlineCall implements OnlineCall {
     _dial('setMuted:$muted');
   }
 
+  bool pushToTalk = false;
+  bool talkHeld = false;
+
+  @override
+  Future<void> setPushToTalk(bool enabled) async {
+    pushToTalk = enabled;
+    if (!enabled) talkHeld = false;
+    _dial('setPushToTalk:$enabled');
+  }
+
+  @override
+  Future<void> setTalkHeld(bool held) async {
+    talkHeld = pushToTalk && held;
+    _dial('setTalkHeld:$held');
+  }
+
   @override
   Future<void> setCameraEnabled(bool enabled) async {
     cameraEnabled = enabled;

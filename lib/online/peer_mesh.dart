@@ -56,6 +56,8 @@ class PeerMesh implements ScumTransport, OnlineCall {
   Timer? _speakingTimer;
 
   bool _muted = false;
+  bool _pushToTalk = false;
+  bool _talkHeld = false;
   bool _micLive = false;
   bool _cameraEnabled = true;
   bool _cameraAvailable = false;
@@ -68,6 +70,12 @@ class PeerMesh implements ScumTransport, OnlineCall {
   String? preferredCameraDeviceId;
 
   PeerMesh({required this.signaling, required this.room});
+
+  /// Whether the microphone must not transmit right now. With push-to-talk
+  /// off this is exactly the user's own mute; with it on the mic is silent
+  /// unless the Talk button is held (the hold wins over the user's mute
+  /// only during the hold; releasing re-mutes).
+  bool get _micSilenced => _pushToTalk ? !_talkHeld : _muted;
 
   Stream<GameChannelMessage> get gameMessages => _gameMessages.stream;
   Stream<Map<String, dynamic>> get events => _events.stream;
@@ -155,7 +163,7 @@ class PeerMesh implements ScumTransport, OnlineCall {
         : stream.getVideoTracks().first;
     _micLive = _audioTrack != null;
     _cameraAvailable = _videoTrack != null;
-    if (_audioTrack != null) _audioTrack!.enabled = !_muted && !_callLeft;
+    if (_audioTrack != null) _audioTrack!.enabled = !_callLeft && !_micSilenced;
     if (_videoTrack != null) _videoTrack!.enabled = _cameraEnabled && !_callLeft;
     // Callers re-attach the new tracks to every sender before this; the old
     // capture must not keep running (device switch, camera re-enable).
@@ -476,7 +484,7 @@ class PeerMesh implements ScumTransport, OnlineCall {
       await sendGame(peerId, {
         'type': 'call_state',
         'peerId': selfId,
-        'micOn': _micLive && !_muted && !_callLeft,
+        'micOn': _micLive && !_callLeft && !_micSilenced,
         'cameraOn': _cameraAvailable && _cameraEnabled && !_callLeft,
       });
     }
@@ -549,12 +557,55 @@ class PeerMesh implements ScumTransport, OnlineCall {
   bool get callLeft => _callLeft;
 
   @override
+  bool get pushToTalk => _pushToTalk;
+
+  @override
+  bool get talkHeld => _talkHeld;
+
+  @override
   Future<void> setMuted(bool muted) async {
     _muted = muted;
     final track = _audioTrack;
-    if (track != null) track.enabled = !muted && !_callLeft;
+    if (track != null) track.enabled = !_callLeft && !_micSilenced;
     _emit({'type': 'mute_changed', 'muted': muted});
     await _announceCallState();
+  }
+
+  @override
+  Future<void> setPushToTalk(bool enabled) async {
+    if (_pushToTalk == enabled) return;
+    _pushToTalk = enabled;
+    if (enabled) {
+      // With the option on the mic starts muted: only holding Talk makes it
+      // live. Turning it off leaves the mic wherever the user's mute is.
+      _muted = true;
+    } else {
+      _talkHeld = false;
+    }
+    final track = _audioTrack;
+    if (track != null) track.enabled = !_callLeft && !_micSilenced;
+    _emit({'type': 'ptt_changed', 'pushToTalk': enabled});
+    await _announceCallState();
+  }
+
+  @override
+  Future<void> setTalkHeld(bool held) async {
+    final next = _pushToTalk ? held : false;
+    if (_talkHeld == next) return;
+    _talkHeld = next;
+    final track = _audioTrack;
+    if (track != null) track.enabled = !_callLeft && !_micSilenced;
+    await _announceCallState();
+  }
+
+  /// Test seam: give the mesh a stand-in microphone track (null to remove
+  /// one) so the mute and push-to-talk paths can be driven without any
+  /// WebRTC capture. The track's `enabled` flag then carries the answer:
+  /// the mic is live exactly while it is enabled.
+  void setAudioTrackForTest(MediaStreamTrack? track) {
+    _audioTrack = track;
+    _micLive = track != null;
+    if (track != null) track.enabled = !_callLeft && !_micSilenced;
   }
 
   void toggleMuted() {
@@ -735,7 +786,8 @@ class PeerMesh implements ScumTransport, OnlineCall {
           }
         }
       }
-      final speaking = _micLive && !_muted && !_callLeft && level > speakingAudioLevel;
+      final speaking =
+          _micLive && !_callLeft && !_micSilenced && level > speakingAudioLevel;
       if (_selfSpeaking != speaking) {
         _selfSpeaking = speaking;
         _emit({'type': 'self_speaking', 'speaking': speaking});
