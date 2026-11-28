@@ -1,0 +1,11 @@
+analyzer:
+  exclude:
+    # Deprecated signaling server (the app is fully P2P since sw04). It has its own
+    # pubspec; CI no longer fetches its packages, so the app's analyzer must skip it.
+    - server/**
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
+    - macos/**
+    - linux/**
