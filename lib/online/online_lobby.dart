@@ -95,10 +95,14 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   OnlineScumView? view;
 
   /// Host-migration seam (f261): the latest `host_snapshot` this guest has
-  /// validated while it is the elected successor. The host-migration task
-  /// consumes it for the takeover; it is never applied to [view].
+  /// validated while it is the elected successor. The host-migration
+  /// takeover (f264) consumes it; it is never applied to [view].
   Map<String, dynamic>? hostSnapshotForMigration;
   int? _hostSnapshotSeq;
+
+  /// True once this guest adopted the room (f264): commands now go to the
+  /// adopted host's own seat instead of the dead host's connection.
+  bool _adoptedTakeover = false;
 
   bool connecting = false;
   bool gameStarted = false;
@@ -277,6 +281,17 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         );
         break;
       case 'room_closed':
+        // Host-migration takeover (f264) slice 1: the ONE guest holding the
+        // host's latest validated snapshot - it can only be the elected
+        // successor among the humans that remain - takes the room over
+        // instead of the room ending. Every other room_closed path keeps
+        // its old behavior exactly.
+        if (gameStarted &&
+            !isHost &&
+            hostGame == null &&
+            _adoptHostRoomIfSuccessor()) {
+          break;
+        }
         setState(() {
           errorText = 'The host left, so this online game has ended.';
           gameStarted = false;
@@ -418,10 +433,92 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     await game.broadcast();
   }
 
+  /// Host-migration takeover (f264) slice 1: when the host drops, this
+  /// install adopts the room ONLY if it holds the host's latest validated
+  /// snapshot AND is the elected successor among the humans that remain
+  /// (the same deterministic lowest-hex rule as f261, with the departed
+  /// host passed as the host). Seats come from the last view this guest
+  /// saw, seat indices intact, so the snapshot's scores and round
+  /// positions never move; the successor plays its own seat and the
+  /// departed host plus every unreachable human seat become cats through
+  /// the existing cat-replacement machinery. The survivors' re-host over
+  /// signaling is NOT in this slice: the mesh dies with the room, so this
+  /// only keeps the successor's own match alive. Returns false when the
+  /// room should end the old way.
+  bool _adoptHostRoomIfSuccessor() {
+    final snapshot = hostSnapshotForMigration;
+    final snapshotSeq = _hostSnapshotSeq;
+    final hostPeerId = room?.hostId;
+    final selfId = room?.selfId;
+    final lastView = view;
+    if (snapshot == null ||
+        snapshotSeq == null ||
+        hostPeerId == null ||
+        selfId == null ||
+        lastView == null ||
+        hostGame != null) {
+      return false;
+    }
+    // The humans that remain: this install plus every peer still in the
+    // room that is not the departed host and not p2p-blocked (a cat
+    // already holds such a seat).
+    final remainingHumans = [
+      selfId,
+      for (final peer in peers)
+        if (peer.id != selfId &&
+            peer.id != hostPeerId &&
+            !_p2pBlocked.contains(peer.id))
+          peer.id,
+    ];
+    if (electedSuccessor(hostPeerId, remainingHumans) != selfId) return false;
+
+    final seats = List<OnlineSeat>.from(lastView.seats);
+    if (!seats.any((seat) => seat.peerId == selfId)) return false;
+
+    final ScumNetworkHost game;
+    try {
+      game = ScumNetworkHost.adopted(
+        snapshot: snapshot,
+        successorPeerId: selfId,
+        adoptedSeats: seats,
+        snapshotSeq: snapshotSeq,
+        transport: mesh,
+      );
+    } on ArgumentError {
+      // The stored copy failed the guest-side gate after all, or there is
+      // no mesh to adopt with: end the room the old way.
+      return false;
+    }
+    hostGame = game;
+    _adoptedTakeover = true;
+    hostViewSubscription = game.localViews.listen((nextView) {
+      if (!mounted) return;
+      setState(() {
+        view = nextView;
+        gameStarted = true;
+      });
+    });
+    // The peer mesh dies with the signaling room: the departed host's
+    // seat and every unreachable human seat go to cats immediately.
+    unawaited(game.replaceDisconnectedPeerWithCat(hostPeerId));
+    for (final seat in seats) {
+      final peerId = seat.peerId;
+      if (peerId == null ||
+          seat.isCat ||
+          peerId == hostPeerId ||
+          peerId == selfId) {
+        continue;
+      }
+      unawaited(game.replaceDisconnectedPeerWithCat(peerId));
+    }
+    return true;
+  }
+
   Future<void> _sendCommand(Map<String, dynamic> command) async {
     final payload = <String, dynamic>{'type': 'game_command', ...command};
-    if (isHost) {
-      await hostGame?.submitCommand(0, payload);
+    if (isHost || _adoptedTakeover) {
+      final game = hostGame;
+      if (game != null) await game.submitCommand(game.hostSeat, payload);
     } else {
       // A guest speaks the host's protocol version and numbers its own
       // commands so the host can drop anything replayed or out of order.

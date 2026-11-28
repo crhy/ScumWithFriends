@@ -205,7 +205,9 @@ typedef PeerSender = Future<bool> Function(
 /// Owns the one canonical ScumMatch for an online room.
 ///
 /// The host validates commands, runs cat turns, and distributes a separately
-/// filtered view to each human peer. Human seat 0 is always the host.
+/// filtered view to each human peer. A host that starts the room plays seat
+/// 0; after a host-migration takeover (f264) the adopted successor plays its
+/// own seat - see [hostSeat].
 ///
 /// The transport is injectable: a live room uses the WebRTC data channel of
 /// `PeerMesh` (which implements [ScumTransport] via its `game` channel), while
@@ -229,6 +231,12 @@ class ScumNetworkHost {
   final ScumTransport transport;
   late final ScumMatch match;
   late List<OnlineSeat> seats;
+
+  /// The seat this device plays and consumes locally: seat 0 for a host that
+  /// started the room itself, and the adopted successor's own seat after a
+  /// host-migration takeover (f264). Nothing else about the room moves.
+  final int hostSeat;
+
   final Map<String, int> _seatByPeer = {};
   // Highest inbound sequence number accepted for each seat. A peer numbers its
   // own commands; the host keeps the highest per seat and drops anything not
@@ -251,6 +259,7 @@ class ScumNetworkHost {
     Duration? graceWindow,
   }) : transport = _resolveTransport(transport, sendToPeer),
        rng = random ?? Random(),
+       hostSeat = 0,
        _graceWindow = graceWindow ?? seatGrace {
     if (humans.isEmpty || humans.length > 4) {
       throw ArgumentError('Online Scum requires 1-4 human players.');
@@ -285,6 +294,72 @@ class ScumNetworkHost {
     _advanceCats();
   }
 
+  /// Host-migration takeover (f264, ROADMAP v0.2 "Host migration if the
+  /// original host drops"): the ONE guest holding the host's latest
+  /// validated `host_snapshot` - it can only be the elected successor -
+  /// adopts the match and finishes it on its own device.
+  ///
+  /// The snapshot must pass the very guest-side gate: [validateSnapshot]
+  /// against the departed host (who always held seat 0) and exactly the
+  /// adopted [snapshotSeq] - a foreign `from`, a foreign protocol version,
+  /// or any duplicate/non-increasing seq is refused, never applied. Seats
+  /// keep their seat indices, so scores and round positions never move;
+  /// the successor plays its own seat ([hostSeat]) while the departed
+  /// host's seat and any unreachable human seats go to cats through the
+  /// existing [replaceDisconnectedPeerWithCat] machinery. Randomness is
+  /// only used for future deals, so the match comes back through
+  /// [ScumMatch.fromJson] dealing on the successor's OWN rng, and
+  /// `_snapshotSeq` resumes at the adopted seq so later snapshots keep
+  /// strictly increasing (the f261 rule).
+  ScumNetworkHost.adopted({
+    required Map<String, dynamic> snapshot,
+    required String successorPeerId,
+    required List<OnlineSeat> adoptedSeats,
+    required int snapshotSeq,
+    ScumTransport? transport,
+    PeerSender? sendToPeer,
+    Random? random,
+    Duration? graceWindow,
+  }) : transport = _resolveTransport(transport, sendToPeer),
+       rng = random ?? Random(),
+       hostSeat = _hostSeatFor(successorPeerId, adoptedSeats),
+       _graceWindow = graceWindow ?? seatGrace {
+    if (adoptedSeats.length != 4 || hostSeat < 0) {
+      throw ArgumentError(
+        'An adopted room needs four seats, with the successor holding one.',
+      );
+    }
+    if (adoptedSeats[0].peerId == null ||
+        snapshot['seq'] != snapshotSeq ||
+        !validateSnapshot(
+          snapshot,
+          adoptedSeats[0].peerId!,
+          snapshotSeq - 1,
+        )) {
+      throw ArgumentError(
+        'Only the successor\'s own latest validated snapshot may be adopted.',
+      );
+    }
+    seats = List<OnlineSeat>.from(adoptedSeats);
+    for (final seat in seats) {
+      final peerId = seat.peerId;
+      if (!seat.isCat && peerId != null) _seatByPeer[peerId] = seat.seat;
+    }
+    match = ScumMatch.fromJson(
+      Map<String, dynamic>.from(snapshot['match'] as Map),
+      rng,
+    );
+    _snapshotSeq = snapshotSeq;
+    _advanceCats();
+  }
+
+  static int _hostSeatFor(String successorPeerId, List<OnlineSeat> seats) {
+    for (final seat in seats) {
+      if (seat.peerId == successorPeerId) return seat.seat;
+    }
+    return -1;
+  }
+
   static ScumTransport _resolveTransport(
     ScumTransport? transport,
     PeerSender? sendToPeer,
@@ -303,10 +378,10 @@ class ScumNetworkHost {
   /// cats and the host (seat 0) are never elected, so a host with no human
   /// guests sends no snapshots at all.
   String? get _successor => electedSuccessor(
-    seats[0].peerId ?? '',
+    seats[hostSeat].peerId ?? '',
     [
       for (final entry in _seatByPeer.entries)
-        if (entry.value != 0 && !seats[entry.value].isCat) entry.key,
+        if (entry.value != hostSeat && !seats[entry.value].isCat) entry.key,
     ],
   );
 
@@ -378,14 +453,15 @@ class ScumNetworkHost {
   }
 
   Future<void> broadcast() async {
-    // Seat 0 is always the host and is consumed locally.
+    // hostSeat is the seat this device plays: seat 0 for a fresh host, the
+    // adopted successor's own seat after a host-migration takeover.
     if (!_localViews.isClosed) {
-      _localViews.add(viewForSeat(0));
+      _localViews.add(viewForSeat(hostSeat));
     }
     for (final entry in _seatByPeer.entries) {
       final peerId = entry.key;
       final seat = entry.value;
-      if (seat == 0) continue;
+      if (seat == hostSeat) continue;
       await transport.send(peerId, {
         'type': 'game_state',
         'protocolVersion': protocolVersion,
@@ -400,7 +476,7 @@ class ScumNetworkHost {
   /// canonical `host_snapshot` of the match, its seq strictly increasing.
   /// Ordinary guests still never receive the canonical JSON.
   Future<void> _sendHostSnapshot() async {
-    final hostPeerId = seats[0].peerId;
+    final hostPeerId = seats[hostSeat].peerId;
     final successor = _successor;
     if (hostPeerId == null || successor == null) return;
     await transport.send(
@@ -455,7 +531,9 @@ class ScumNetworkHost {
           }
           break;
         case 'next_round':
-          if (seat != 0) throw StateError('Only the host advances rounds.');
+          if (seat != hostSeat) {
+            throw StateError('Only the host advances rounds.');
+          }
           if (!round.isOver()) throw StateError('The round is not over.');
           if (!match.isMatchOver()) match.finishRound();
           break;
@@ -466,8 +544,8 @@ class ScumNetworkHost {
       await broadcast();
     } catch (error) {
       final peerId = seats[seat].peerId;
-      if (seat == 0) {
-        if (!_localViews.isClosed) _localViews.add(viewForSeat(0));
+      if (seat == hostSeat) {
+        if (!_localViews.isClosed) _localViews.add(viewForSeat(hostSeat));
       } else if (peerId != null) {
         await transport.send(peerId, {
           'type': 'game_error',
@@ -557,7 +635,7 @@ class ScumNetworkHost {
     final seat = _seatByPeer[peerId];
     // The host seat and cat seats never go away, and a second drop of the
     // same peer must not restart (or stack) the window.
-    if (seat == null || seat == 0 || seats[seat].isCat || seats[seat].away) {
+    if (seat == null || seat == hostSeat || seats[seat].isCat || seats[seat].away) {
       return;
     }
     seats[seat] = seats[seat].withAway(true);
@@ -588,7 +666,7 @@ class ScumNetworkHost {
   Future<void> replaceDisconnectedPeerWithCat(String peerId) async {
     _graceTimers.remove(peerId)?.cancel();
     final seat = _seatByPeer.remove(peerId);
-    if (seat == null || seat == 0) return;
+    if (seat == null || seat == hostSeat) return;
     // The seat is released: forget its sequence counter so the next occupant
     // (a cat, or a fresh join after a real reconnect) starts clean.
     _lastSeqBySeat.remove(seat);
