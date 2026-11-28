@@ -40,7 +40,7 @@
 - Push-to-talk option.
 - Background/lock-screen audio behavior on mobile.
 - Network quality indicator.
-- Protocol versioning and sequence numbers.
+- [x] Protocol versioning and sequence numbers (protocolVersion = 1; every host message carries it and a game_command without it is ignored; a per-seat seq drops replayed/out-of-order commands).
 
 ## v0.3 - release engineering
 
