@@ -99,3 +99,25 @@ jobs:
           name: scum-debug-macos
           path: Runner.app.zip
           if-no-files-found: error
+
+  windows:
+    name: Windows app (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # Windows, like iOS and macOS, can only be built on its own runner: the
+      # toolchain is the Windows runner's Visual Studio (CMake and the MSVC
+      # generator come from it), so this build cannot be verified offline on
+      # this Linux machine. No signing identity here either, so the --debug
+      # bundle is uploaded unsigned, matching the Android/Linux/macOS jobs.
+      - run: flutter build windows --debug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scum-debug-windows
+          path: build/windows/x64/runner/Debug
+          if-no-files-found: error
