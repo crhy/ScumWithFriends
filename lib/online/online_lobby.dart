@@ -123,6 +123,33 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     _registeredSeatNames.clear();
   }
 
+  /// f283: this install's own privacy strings registered while the room is
+  /// open - every saved friend nickname, our own seat display name and the
+  /// room/invite topic string - the exact set to forget when the room
+  /// closes, so the reporter never holds our own data past the session.
+  final Set<String> _registeredOwnPrivacy = {};
+
+  /// Register the local user's own privacy with the crash reporter: the
+  /// friend nicknames in the local friends store, our own seat display name
+  /// and the room/invite topic. Registered when the store/room is known so
+  /// a live crash can never echo our own data; cleared on dispose.
+  Future<void> registerOwnPrivacy() async {
+    final store = await FriendsStore.open();
+    if (!mounted) return;
+    final values = CrashReporter.registerOwnSensitive(
+      friends: store,
+      ownSeatName: nameController.text,
+      roomTopic: room?.roomCode,
+    );
+    _registeredOwnPrivacy.addAll(values);
+  }
+
+  void clearOwnPrivacy() {
+    if (_registeredOwnPrivacy.isEmpty) return;
+    CrashReporter.clearSensitive(_registeredOwnPrivacy);
+    _registeredOwnPrivacy.clear();
+  }
+
   ScumNetworkHost? hostGame;
   OnlineScumView? view;
 
@@ -249,6 +276,10 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
       // f279: the room is open - register the opponent seat names with the
       // crash reporter so a live online crash can never carry one.
       registerOpponentSeatNames();
+      // f283: the room and the friends store are both known now: register
+      // our own seat name, the saved friend nicknames and the room topic
+      // for the life of the session (cleared on dispose).
+      unawaited(registerOwnPrivacy());
     } on SignalingException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -689,6 +720,14 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
 
   Future<void> _offerInvite(String hostPubkey, String name, String roomCode) async {
     await _rememberFriend(hostPubkey);
+    // f283: the invite carries the inviter's display name and the room
+    // topic: a crash while the dialog is open must not echo either, even
+    // though the friend may not be in the store yet (first invite ever).
+    final invite = CrashReporter.registerOwnSensitive(
+      ownSeatName: name,
+      roomTopic: roomCode,
+    );
+    _registeredOwnPrivacy.addAll(invite);
     if (room != null || gameStarted || roomCode.isEmpty) return;
     final join = await showDialog<bool>(
       context: context,
@@ -716,11 +755,17 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     }
   }
 
-  Future<void> _showFriends() => showFriendsSheet(
-    context,
-    canInvite: isHost && signaling != null && room != null,
-    signaling: signaling,
-  );
+  Future<void> _showFriends() async {
+    await showFriendsSheet(
+      context,
+      canInvite: isHost && signaling != null && room != null,
+      signaling: signaling,
+    );
+    // f283: the sheet can rename or remove a friend: re-register so a new
+    // nickname is scrubbed from any later crash report (the old one stays
+    // registered until the session closes, which is strictly safer).
+    await registerOwnPrivacy();
+  }
 
   Future<void> _copyRoomCode() async {
     final code = room?.roomCode;
@@ -742,6 +787,9 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     // f279: the room is closing: the reporter must not hold an opponent's
     // seat name past the room that registered it.
     clearOpponentSeatNames();
+    // f283: and not our own data either - friend nicknames, our own seat
+    // name and the room topic live no longer than this lobby.
+    clearOwnPrivacy();
     if (!_discoverMode) unawaited(_rememberAllFriends());
     hostGame?.close();
     mesh?.close();
