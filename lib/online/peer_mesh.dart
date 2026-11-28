@@ -499,6 +499,23 @@ class PeerMesh implements ScumTransport, OnlineCall {
 
   bool hasGameChannel(String peerId) => _gameChannels.containsKey(peerId);
 
+  /// Survivors' re-host (f282): point our game channel at the adopted host.
+  /// The mesh already holds a WebRTC connection to every human - every pair
+  /// of players shares audio and video - so the reliable ordered `game` data
+  /// channel is opened on that existing connection: no new transport, no
+  /// renegotiation, nothing dialed from scratch. The other side receives it
+  /// through the same `onDataChannel` hook as always.
+  Future<bool> openGameChannelTo(String peerId) async {
+    if (_closed || peerId == selfId) return false;
+    if (_gameChannels.containsKey(peerId)) return true;
+    final pc = _peers[peerId];
+    if (pc == null) return false;
+    final init = RTCDataChannelInit()..ordered = true;
+    final channel = await pc.createDataChannel('game', init);
+    _attachGameChannel(peerId, channel);
+    return true;
+  }
+
   Future<bool> sendGame(String peerId, Map<String, dynamic> message) async {
     final channel = _gameChannels[peerId];
     if (channel == null ||
