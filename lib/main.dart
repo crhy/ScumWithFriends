@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'common_ui.dart';
+import 'diagnostics/crash_report.dart';
 import 'online/discover.dart';
 import 'online/identity.dart';
 import 'online/online_lobby.dart';
@@ -22,6 +25,30 @@ const gameTableColor = Color(0xFF155F43);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Privacy-first crash reporting: route uncaught errors through the scrubber
+  // and persist to the app's support dir, never to the console or a network
+  // sink. A report must never carry room/game/audio content and must never
+  // itself throw (CrashReporter swallows its own failures).
+  final reporter = CrashReporter(
+    reportPath: () async {
+      final dir = await getApplicationSupportDirectory();
+      return '${dir.path}/crash_report.txt';
+    },
+  );
+  CrashReporter.instance = reporter;
+
+  FlutterError.onError = (FlutterErrorDetails details) {
+    unawaited(reporter.report(
+      details.exception,
+      details.stack ?? StackTrace.current,
+    ));
+  };
+  ui.PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+    unawaited(reporter.report(error, stack));
+    return true;
+  };
+
   runApp(const ScumWithFriendsApp());
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
 }
