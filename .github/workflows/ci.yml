@@ -19,6 +19,7 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: bash scripts/test-build-flatpak.sh
+      - run: bash scripts/test-build-linux-in-sdk.sh
 
   android:
     name: Android APK (ubuntu)
