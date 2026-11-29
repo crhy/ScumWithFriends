@@ -20,6 +20,8 @@ jobs:
       - run: flutter test
       - run: bash scripts/test-build-flatpak.sh
       - run: bash scripts/test-build-linux-in-sdk.sh
+      - run: bash scripts/test-release-checksums.sh
+      - run: bash scripts/test-release-checksum-wiring.sh
 
   android:
     name: Android APK (ubuntu)

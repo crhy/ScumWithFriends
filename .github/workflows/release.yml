@@ -162,6 +162,10 @@ jobs:
       # The release job otherwise has no repo files, so check out to get the
       # scripts/sha256sums.sh helper used by the manifest step below.
       - uses: actions/checkout@v4
+      # The helper writes the manifest that becomes a release asset, so run
+      # its offline self-test BEFORE the manifest step.
+      - name: Self-test the checksum helper
+        run: bash scripts/test-release-checksums.sh
       # Download every build artifact into one directory; each lands in its
       # own subdirectory named after the artifact.
       - uses: actions/download-artifact@v4
@@ -171,6 +175,11 @@ jobs:
       # anyone can verify a download is intact; becomes one of the files: asset.
       - name: Write SHA256SUMS manifest
         run: bash scripts/sha256sums.sh dist > dist/SHA256SUMS
+      # Verify the manifest verifies before publishing: the manifest paths are
+      # relative to dist, so the check runs from inside dist, exactly as the
+      # self-test asserts.
+      - name: Verify SHA256SUMS manifest
+        run: cd dist && sha256sum -c SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/**
