@@ -69,6 +69,13 @@ jobs:
           mkdir -p flatpak/prebuilt
           cp -a build/linux/x64/debug/bundle/. flatpak/prebuilt/
           cp flatpak/io.github.crhy.ScumWithFriends.desktop flatpak/io.github.crhy.ScumWithFriends.metainfo.xml flatpak/io.github.crhy.ScumWithFriends.png flatpak/prebuilt/
+      # Guard the flatpak packaging inputs (app id + desktop/metainfo/png
+      # assets) at release time too: scripts/build-flatpak.sh and the manifest
+      # must agree or the bundle this job ships only breaks when it is built.
+      # Reuses f298's offline self-test, which needs only coreutils + grep/find,
+      # so it stays on the ubuntu runner and fails fast before the flatpak-builder
+      # install and appstreamcli validate steps.
+      - run: bash scripts/test-build-flatpak.sh
       - run: sudo apt-get install -y flatpak-builder appstream
       - run: appstreamcli validate --strict flatpak/io.github.crhy.ScumWithFriends.metainfo.xml
       # --repo/--user runs the module build in the sandbox, which needs the
