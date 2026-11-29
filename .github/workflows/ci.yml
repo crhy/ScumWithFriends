@@ -18,6 +18,7 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
+      - run: bash scripts/test-build-flatpak.sh
 
   android:
     name: Android APK (ubuntu)
