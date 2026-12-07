@@ -23,11 +23,18 @@ class CrashReporter {
 
   /// Register a privacy-sensitive literal (a seat name, a peer id, a hand as
   /// card text, an audio path) so [scrub] removes it verbatim from any report.
-  static void registerSensitive(Iterable<String> values) {
+  /// When [permanent] is true (the default false keeps every existing call
+  /// site unchanged) the literal is a process-lifetime one - this install's own
+  /// identity or saved friend nicknames, registered by `main()` and never
+  /// handed back - and is recorded so [clearSensitive] may never drop it.
+  static void registerSensitive(Iterable<String> values,
+      {bool permanent = false}) {
     final target = instance;
     if (target == null) return;
     for (final value in values) {
-      if (value.isNotEmpty && !target.sensitiveKeys.contains(value)) {
+      if (value.isEmpty) continue;
+      if (permanent) target.permanentKeys.add(value);
+      if (!target.sensitiveKeys.contains(value)) {
         target.sensitiveKeys.add(value);
       }
     }
@@ -36,11 +43,16 @@ class CrashReporter {
 
   /// Forget previously registered literals a room no longer wants held (the
   /// opponent seat names of a room that closed): the reporter never keeps an
-  /// opponent's name past the room that registered it.
+  /// opponent's name past the room that registered it. A literal marked
+  /// [permanent] (this install's own identity/friend names, f288/f291) is
+  /// never dropped, even when a lobby hands it back inside its own-session
+  /// set on dispose: a crash right after a lobby closes still scrubs it.
   static void clearSensitive(Iterable<String> values) {
     final target = instance;
     if (target == null) return;
-    target.sensitiveKeys.removeWhere((key) => values.contains(key));
+    target.sensitiveKeys.removeWhere(
+      (key) => values.contains(key) && !target.permanentKeys.contains(key),
+    );
   }
 
   /// This install's own privacy strings (f283): every saved friend nickname
@@ -87,6 +99,12 @@ class CrashReporter {
   /// Literal substrings that must never appear in a report, longest first so
   /// overlapping names are removed whole.
   final List<String> sensitiveKeys;
+
+  /// Keys [registerSensitive] marked permanent (this install's own identity
+  /// and saved friend nicknames, registered by `main()` for the whole process
+  /// lifetime): [clearSensitive] may never drop these, so a lobby's dispose of
+  /// its own-session set leaves any overlapping process-lifetime name redacted.
+  final Set<String> permanentKeys = {};
 
   static List<String> _sortedLongestFirst(Iterable<String> values) {
     final unique = <String>{...values}.toList();

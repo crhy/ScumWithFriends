@@ -47,7 +47,7 @@ Future<void> main() async {
   try {
     final identity = await ScumIdentity.loadOrCreate();
     if (identity.displayName.trim().isNotEmpty) {
-      CrashReporter.registerSensitive([identity.displayName]);
+      CrashReporter.registerSensitive([identity.displayName], permanent: true);
     }
   } catch (_) {
     // a failed identity load must never block the app from starting: the
@@ -67,7 +67,7 @@ Future<void> main() async {
         .where((name) => name.trim().isNotEmpty)
         .toList();
     if (names.isNotEmpty) {
-      CrashReporter.registerSensitive(names);
+      CrashReporter.registerSensitive(names, permanent: true);
     }
   } catch (_) {
     // a failed friends load must never block the app from starting: the

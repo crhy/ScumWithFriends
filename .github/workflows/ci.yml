@@ -18,6 +18,12 @@ jobs:
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
+      - run: bash scripts/test-build-flatpak.sh
+      - run: bash scripts/test-build-linux-in-sdk.sh
+      - run: bash scripts/test-release-checksums.sh
+      - run: bash scripts/test-release-checksum-wiring.sh
+      - run: python3 -m pip install --break-system-packages pillow
+      - run: bash scripts/test-make-transparent-cards.sh
 
   android:
     name: Android APK (ubuntu)
