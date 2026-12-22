@@ -24,18 +24,12 @@ Map<String, double> _meanFinishByPolicy(int numRounds) {
     final names = <String>[];
     for (int seat = 0; seat < rules.numPlayers; seat++) {
       final isCautious = ((seat + g) % 2) == 0;
-      policies.add(
-        isCautious ? ScumAiOptions.standard : ScumAiOptions.reckless,
-      );
+      policies.add(isCautious ? ScumAiOptions.standard : ScumAiOptions.reckless);
       names.add(isCautious ? "cautious" : "reckless");
     }
 
-    final round = ScumRound.deal(
-      rules,
-      List.filled(rules.numPlayers, 0),
-      null,
-      rng,
-    );
+    final round =
+        ScumRound.deal(rules, List.filled(rules.numPlayers, 0), null, rng);
     var guard = 0;
     while (!round.isOver() && guard < 5000) {
       guard++;
@@ -44,15 +38,11 @@ Map<String, double> _meanFinishByPolicy(int numRounds) {
           final needed = round.numCardsToSelectForTrade(i);
           if (needed > 0) {
             round.setTradeSelection(
-              i,
-              chooseCardsToGive(
-                ScumTradeRequest(
-                  hand: round.players[i].hand,
-                  count: needed,
-                  myRole: round.roleForPlayer(i),
-                ),
-              ),
-            );
+                i,
+                chooseCardsToGive(ScumTradeRequest(
+                    hand: round.players[i].hand,
+                    count: needed,
+                    myRole: round.roleForPlayer(i))));
           }
         }
         round.exchangeCards();
@@ -60,11 +50,8 @@ Map<String, double> _meanFinishByPolicy(int numRounds) {
       }
       final p = round.currentPlayerIndex();
       if (p < 0) break;
-      final cards = chooseScumPlay(
-        ScumPlayRequest.fromRound(round, p),
-        rng,
-        options: policies[p],
-      );
+      final cards = chooseScumPlay(ScumPlayRequest.fromRound(round, p), rng,
+          options: policies[p]);
       if (cards.isEmpty) {
         round.pass();
       } else {
@@ -81,7 +68,9 @@ Map<String, double> _meanFinishByPolicy(int numRounds) {
       counts[names[seat]] = counts[names[seat]]! + 1;
     }
   }
-  return {for (final k in finishSum.keys) k: finishSum[k]! / counts[k]!};
+  return {
+    for (final k in finishSum.keys) k: finishSum[k]! / counts[k]!,
+  };
 }
 
 void main() {
@@ -90,11 +79,8 @@ void main() {
     // Measured over 12000 rounds the gap is about 1.459 vs 1.542; asserting a
     // smaller margin keeps the test stable at this sample size while still
     // failing if the reserve stops paying for itself.
-    expect(
-      means["cautious"]!,
-      lessThan(means["reckless"]! - 0.03),
-      reason: "cautious=${means["cautious"]} reckless=${means["reckless"]}",
-    );
+    expect(means["cautious"]!, lessThan(means["reckless"]! - 0.03),
+        reason: "cautious=${means["cautious"]} reckless=${means["reckless"]}");
   });
 
   test("the reserve only discounts plays that actually spend high cards", () {

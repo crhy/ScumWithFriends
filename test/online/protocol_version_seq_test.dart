@@ -26,6 +26,7 @@ class Recorder {
 }
 
 ScumNetworkHost _host(Recorder send) => ScumNetworkHost(
+        catTurnDelay: Duration.zero,
   humans: const [
     HumanPlayer('host-peer', 'Host'),
     HumanPlayer('guest-peer', 'Guest'),

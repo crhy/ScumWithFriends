@@ -1,6 +1,33 @@
 # Changelog
 
-All notable changes to the Scum game mode of Cards With Cats.
+All notable changes to Scum With Friends. Entries up to 0.4.2 come from Cards With Cats, where the game started.
+
+## Unreleased
+
+### Online table
+
+- **Every play is seen, like at a real table.** Cats in the empty seats used to play all their turns in one instant.
+  They now play one at a time, and every device shows each play for a moment before the next one, however fast it came.
+- **The winning play stays on the table** until someone leads again, with the winner's name.
+- **Real cards** replace the text labels in the trick, your hand, your choices and the trade.
+- **Fixed: after the host left and a friend took over, nobody could deal the next round.**
+
+### Cats
+
+- **Four levels: Easy, Medium (the default), Hard and Ruthless**, for solo games and for the cats in online games.
+- **Ruthless** cats count every card and simulate the rest of the round before each play. They never see hidden cards.
+  Measured over 600 rounds, a player as good as a Hard cat becomes President 14% of the time and Scum 46%, against
+  26% and 22% at a Hard table.
+
+### From Cards With Cats
+
+- A cat's ace stays on the table for a moment, stuck players throw their remaining cards down at the end of the round,
+  and the final score no longer counts the last round twice.
+
+### Fixed
+
+- The legacy signaling server answers wrong field types with an error instead of throwing (#1).
+- Oh Hell cats could pick a card at random when every score was zero.
 
 ## 0.4.2
 

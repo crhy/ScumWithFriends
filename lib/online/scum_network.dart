@@ -1,12 +1,15 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show compute;
+import 'package:scum_with_friends/bot_level.dart';
 import 'package:scum_with_friends/cards/card.dart';
 import 'package:scum_with_friends/online/host_snapshot.dart';
 import 'package:scum_with_friends/online/host_snapshot.dart' as migration;
 import 'package:scum_with_friends/online/scum_transport.dart';
 import 'package:scum_with_friends/scum/scum.dart';
 import 'package:scum_with_friends/scum/scum_ai.dart';
+import 'package:scum_with_friends/scum/scum_ruthless.dart';
 
 class OnlineSeat {
   final int seat;
@@ -112,6 +115,14 @@ class OnlineScumView {
   final List<String> legalPlays;
   final bool canPass;
   final List<OnlineTrickAction> trickActions;
+
+  /// The trick that just ended, so the winning play can be seen before the
+  /// next lead. Empty from hosts that predate it.
+  final List<OnlineTrickAction> lastTrickActions;
+
+  /// The seat that deals the next round: seat 0, or the friend who took over
+  /// after the original host left.
+  final int hostSeat;
   final List<int> winningSeats;
 
   const OnlineScumView({
@@ -135,6 +146,8 @@ class OnlineScumView {
     required this.legalPlays,
     required this.canPass,
     required this.trickActions,
+    this.lastTrickActions = const [],
+    this.hostSeat = 0,
     required this.winningSeats,
   });
 
@@ -159,6 +172,10 @@ class OnlineScumView {
     'legalPlays': legalPlays,
     'canPass': canPass,
     'trickActions': [for (final action in trickActions) action.toJson()],
+    'lastTrickActions': [
+      for (final action in lastTrickActions) action.toJson(),
+    ],
+    'hostSeat': hostSeat,
     'winningSeats': winningSeats,
   };
 
@@ -186,14 +203,16 @@ class OnlineScumView {
     tradeCardsRequired: json['tradeCardsRequired'] as int? ?? 0,
     legalPlays: List<String>.from(json['legalPlays'] as List? ?? const []),
     canPass: json['canPass'] as bool? ?? false,
-    trickActions: (json['trickActions'] as List? ?? const [])
-        .map(
-          (v) =>
-              OnlineTrickAction.fromJson(Map<String, dynamic>.from(v as Map)),
-        )
-        .toList(),
+    trickActions: _actionsFromJson(json['trickActions']),
+    lastTrickActions: _actionsFromJson(json['lastTrickActions']),
+    hostSeat: json['hostSeat'] as int? ?? 0,
     winningSeats: List<int>.from(json['winningSeats'] as List? ?? const []),
   );
+
+  static List<OnlineTrickAction> _actionsFromJson(Object? json) => [
+    for (final v in json as List? ?? const [])
+      OnlineTrickAction.fromJson(Map<String, dynamic>.from(v as Map)),
+  ];
 
   OnlineSeat get localPlayer => seats[localSeat];
 }
@@ -254,6 +273,18 @@ class ScumNetworkHost {
   int? _adoptedSnapshotSeq;
   final Set<String> _rehostPending = {};
   final Duration _graceWindow;
+
+  /// Pause before each cat's turn, so everyone sees every card land; twice as
+  /// long when a trick has just been won. With [Duration.zero] the cats play
+  /// their turns at once (tests).
+  static const defaultCatTurnDelay = Duration(milliseconds: 900);
+  final Duration catTurnDelay;
+
+  /// How well the cats in the empty seats play.
+  final BotLevel botLevel;
+  Timer? _catTimer;
+  bool _catThinking = false;
+  bool _closed = false;
   final _localViews = StreamController<OnlineScumView>.broadcast();
 
   ScumNetworkHost({
@@ -263,6 +294,8 @@ class ScumNetworkHost {
     Random? random,
     int numRounds = 8,
     Duration? graceWindow,
+    this.catTurnDelay = defaultCatTurnDelay,
+    this.botLevel = BotLevel.hard,
   }) : transport = _resolveTransport(transport, sendToPeer),
        rng = random ?? Random(),
        hostSeat = 0,
@@ -326,6 +359,8 @@ class ScumNetworkHost {
     PeerSender? sendToPeer,
     Random? random,
     Duration? graceWindow,
+    this.catTurnDelay = defaultCatTurnDelay,
+    this.botLevel = BotLevel.hard,
   }) : transport = _resolveTransport(transport, sendToPeer),
        rng = random ?? Random(),
        hostSeat = _hostSeatFor(successorPeerId, adoptedSeats),
@@ -448,16 +483,20 @@ class ScumNetworkHost {
       tradeCardsRequired: tradeCardsRequired,
       legalPlays: legalPlays,
       canPass: currentPlayer == seat && round.canCurrentPlayerPass(),
-      trickActions: [
-        for (final action in round.currentTrick.actions)
-          OnlineTrickAction(
-            player: action.player,
-            cards: PlayingCard.stringFromCards(action.cards),
-          ),
-      ],
+      trickActions: _onlineActions(round.currentTrick),
+      lastTrickActions: _onlineActions(round.lastTrick),
+      hostSeat: hostSeat,
       winningSeats: matchOver ? match.winningPlayers() : const [],
     );
   }
+
+  static List<OnlineTrickAction> _onlineActions(ScumTrick? trick) => [
+    for (final action in trick?.actions ?? const <ScumTrickAction>[])
+      OnlineTrickAction(
+        player: action.player,
+        cards: PlayingCard.stringFromCards(action.cards),
+      ),
+  ];
 
   Future<void> broadcast() async {
     // hostSeat is the seat this device plays: seat 0 for a fresh host, the
@@ -625,7 +664,56 @@ class ScumNetworkHost {
     }
   }
 
+  /// Plays every cat turn that is due: at once without a [catTurnDelay],
+  /// otherwise one at a time with a broadcast after each.
   void _advanceCats() {
+    if (catTurnDelay == Duration.zero) {
+      _playCats();
+      return;
+    }
+    _playCats(tradesOnly: true);
+    if (_closed || _catThinking || _catTimer != null || !_isCatTurn) return;
+    final round = match.currentRound;
+    final trickJustWon =
+        round.currentTrick.actions.isEmpty && round.lastTrick != null;
+    _catTimer = Timer(catTurnDelay * (trickJustWon ? 2 : 1), () {
+      _catTimer = null;
+      unawaited(_playOneCatTurn());
+    });
+  }
+
+  bool get _isCatTurn {
+    if (match.isMatchOver()) return false;
+    final seat = match.currentRound.currentPlayerIndex();
+    return seat >= 0 && seats[seat].isCat;
+  }
+
+  Future<void> _playOneCatTurn() async {
+    if (_closed || !_isCatTurn) return;
+    final round = match.currentRound;
+    final seat = round.currentPlayerIndex();
+    List<PlayingCard>? cards;
+    if (botLevel == BotLevel.ruthless) {
+      _catThinking = true;
+      try {
+        cards = await compute(
+          computeRuthlessPlay,
+          ScumSearchRequest.fromRound(round, seat),
+        );
+      } catch (_) {
+        // The search failed: the standard play below still keeps the game going.
+      } finally {
+        _catThinking = false;
+      }
+      // Nobody else can act on a cat's turn, but the game may have closed.
+      if (_closed || !identical(round, match.currentRound)) return;
+    }
+    _playCat(round, seat, cards);
+    _advanceCats();
+    await broadcast();
+  }
+
+  void _playCats({bool tradesOnly = false}) {
     if (match.isMatchOver()) return;
     var safety = 0;
     while (safety++ < 500) {
@@ -656,29 +744,34 @@ class ScumNetworkHost {
       }
 
       final current = round.currentPlayerIndex();
-      if (current < 0 || !seats[current].isCat) return;
-
-      final request = ScumPlayRequest.fromRound(round, current);
-      var cards = chooseScumPlay(request, rng);
-      if (cards.isNotEmpty &&
-          !isValidPlay(
-            round.players[current].hand,
-            cards,
-            round.currentTrick,
-          )) {
-        cards = const [];
-      }
-      if (cards.isEmpty && !round.canCurrentPlayerPass()) {
-        final legal = round.legalPlaysForCurrentPlayer();
-        if (legal.isNotEmpty) cards = legal.first;
-      }
-      if (cards.isEmpty) {
-        round.pass();
-      } else {
-        round.playCards(List.of(cards));
-      }
+      if (tradesOnly || current < 0 || !seats[current].isCat) return;
+      _playCat(round, current, null);
     }
     throw StateError('Cat turn safety limit exceeded.');
+  }
+
+  /// Plays one turn for the cat in [seat]: [chosen], or its own choice.
+  void _playCat(ScumRound round, int seat, List<PlayingCard>? chosen) {
+    var cards =
+        chosen ??
+        chooseScumPlayAtLevel(
+          ScumPlayRequest.fromRound(round, seat),
+          rng,
+          botLevel,
+        );
+    if (cards.isNotEmpty &&
+        !isValidPlay(round.players[seat].hand, cards, round.currentTrick)) {
+      cards = const [];
+    }
+    if (cards.isEmpty && !round.canCurrentPlayerPass()) {
+      final legal = round.legalPlaysForCurrentPlayer();
+      if (legal.isNotEmpty) cards = legal.first;
+    }
+    if (cards.isEmpty) {
+      round.pass();
+    } else {
+      round.playCards(List.of(cards));
+    }
   }
 
   /// True while [peerId] holds a seat that is waiting out the reconnect grace.
@@ -739,6 +832,8 @@ class ScumNetworkHost {
   }
 
   Future<void> close() async {
+    _closed = true;
+    _catTimer?.cancel();
     for (final timer in _graceTimers.values) {
       timer.cancel();
     }

@@ -6,8 +6,10 @@ import 'package:flutter_webrtc/flutter_webrtc.dart'
     show RTCVideoView, RTCVideoViewObjectFit;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:scum_with_friends/bot_level.dart';
 import 'package:scum_with_friends/cards/card.dart';
-import 'package:scum_with_friends/common_ui.dart' show catImageForIndex;
+import 'package:scum_with_friends/common_ui.dart'
+    show BotLevelDropdown, catImageForIndex;
 
 import '../diagnostics/crash_report.dart';
 import 'discover.dart';
@@ -15,6 +17,7 @@ import 'friends.dart';
 import 'host_snapshot.dart';
 import 'identity.dart';
 import 'online_call.dart';
+import 'online_cards.dart';
 import 'peer_mesh.dart';
 import 'scum_network.dart';
 import 'signaling_client.dart';
@@ -151,6 +154,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   }
 
   ScumNetworkHost? hostGame;
+  BotLevel botLevel = BotLevel.defaultLevel;
   OnlineScumView? view;
 
   /// Host-migration seam (f261): the latest `host_snapshot` this guest has
@@ -183,6 +187,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
   void initState() {
     super.initState();
     _loadName();
+    unawaited(_loadBotLevel());
     if (widget.discover != null) unawaited(_connect());
   }
 
@@ -522,6 +527,21 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     return guestIds.every(gameChannelReadyPeers.contains);
   }
 
+  Future<void> _loadBotLevel() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() => botLevel = BotLevel.fromName(prefs.getString('botLevel')));
+  }
+
+  void _setBotLevel(BotLevel level) {
+    setState(() => botLevel = level);
+    unawaited(
+      SharedPreferences.getInstance().then(
+        (prefs) => prefs.setString('botLevel', level.name),
+      ),
+    );
+  }
+
   Future<void> _startGame() async {
     if (!isHost || room == null || mesh == null || gameStarted) return;
     if (!_allGuestGameChannelsReady) {
@@ -549,6 +569,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
     final game = ScumNetworkHost(
       humans: humans,
       transport: mesh!,
+      botLevel: botLevel,
     );
     hostGame = game;
     hostViewSubscription = game.localViews.listen((nextView) {
@@ -618,6 +639,7 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
         adoptedSeats: seats,
         snapshotSeq: snapshotSeq,
         transport: mesh,
+        botLevel: botLevel,
       );
     } on ArgumentError {
       // The stored copy failed the guest-side gate after all, or there is
@@ -1119,6 +1141,18 @@ class _OnlineLobbyPageState extends State<OnlineLobbyPage> {
                 ),
               ],
               const SizedBox(height: 18),
+              if (isHost && peers.length < 4)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Text('Cats in the empty seats:  '),
+                    BotLevelDropdown(
+                      level: botLevel,
+                      onChanged: _setBotLevel,
+                      textStyle: const TextStyle(fontSize: 16, color: Color(0xFF17382C)),
+                    ),
+                  ],
+                ),
               if (isHost)
                 SizedBox(
                   width: double.infinity,
@@ -1177,9 +1211,18 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
   final Set<String> tradeSelection = {};
   StreamSubscription<Map<String, dynamic>>? _callEvents;
 
+  static const _playHold = Duration(milliseconds: 600);
+  static const _wonHold = Duration(milliseconds: 1500);
+
+  /// The state on screen, and the ones that arrived while it was being held.
+  late OnlineScumView _shown;
+  final List<OnlineScumView> _waiting = [];
+  Timer? _hold;
+
   @override
   void initState() {
     super.initState();
+    _shown = widget.view;
     _listenToCall();
   }
 
@@ -1194,22 +1237,51 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
   void didUpdateWidget(covariant OnlineGameBody oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.call, widget.call)) _listenToCall();
-    if (oldWidget.view.roundsCompleted != widget.view.roundsCompleted ||
-        oldWidget.view.roundStatus != widget.view.roundStatus ||
-        oldWidget.view.tradeCardsRequired != widget.view.tradeCardsRequired) {
-      tradeSelection.clear();
+    if (identical(oldWidget.view, widget.view)) return;
+    if (_hold?.isActive ?? false) {
+      _waiting.add(widget.view);
+    } else {
+      _show(widget.view);
     }
   }
+
+  /// Puts [next] on the table. A new play is held for a moment, and a finished
+  /// trick or round for longer, before the state after it may be shown: like at
+  /// a real table, nobody can play so fast that others miss a card.
+  void _show(OnlineScumView next) {
+    final previous = _shown;
+    if (previous.roundsCompleted != next.roundsCompleted ||
+        previous.roundStatus != next.roundStatus ||
+        previous.tradeCardsRequired != next.tradeCardsRequired) {
+      tradeSelection.clear();
+    }
+    _shown = next;
+    final trickWon = next.trickActions.isEmpty && next.lastTrickActions.isNotEmpty;
+    if (_plays(previous) == _plays(next)) return;
+    _hold = Timer(trickWon || next.roundOver ? _wonHold : _playHold, () {
+      if (_waiting.isEmpty || !mounted) return;
+      setState(() => _show(_waiting.removeAt(0)));
+    });
+  }
+
+  /// Everything played so far in this trick, as a comparable value.
+  static String _plays(OnlineScumView v) => [
+    v.roundsCompleted,
+    for (final a in v.trickActions.isEmpty ? v.lastTrickActions : v.trickActions)
+      '${a.player}:${a.cards}',
+    v.trickActions.isEmpty,
+  ].join('|');
 
   @override
   void dispose() {
     _callEvents?.cancel();
+    _hold?.cancel();
     super.dispose();
   }
 
-  List<String> _handTokens() => widget.view.hand.isEmpty
+  List<String> _handTokens() => _shown.hand.isEmpty
       ? const []
-      : widget.view.hand.split(' ').where((s) => s.isNotEmpty).toList();
+      : _shown.hand.split(' ').where((s) => s.isNotEmpty).toList();
 
   String _prettyCards(String cards) {
     if (cards.isEmpty) return 'Pass';
@@ -1222,7 +1294,7 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
 
   @override
   Widget build(BuildContext context) {
-    final v = widget.view;
+    final v = _shown;
     final Widget table = LayoutBuilder(
       builder: (context, constraints) {
         return SingleChildScrollView(
@@ -1310,7 +1382,7 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
                     mirror: true,
                     objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
                   )
-                : _avatar(widget.view.localPlayer.name),
+                : _avatar(_shown.localPlayer.name),
           ),
         ),
         DecoratedBox(
@@ -1598,32 +1670,61 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
   }
 
   Widget _trick(OnlineScumView v) {
-    final actions = v.trickActions;
+    // Until someone leads, the trick that was just won stays on the table.
+    final justWon = v.trickActions.isEmpty && v.lastTrickActions.isNotEmpty;
+    final actions = justWon ? v.lastTrickActions : v.trickActions;
+    final winner = justWon
+        ? actions.lastWhere((action) => !action.isPass).player
+        : null;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Current trick',
-              style: TextStyle(fontWeight: FontWeight.w800),
+            Text(
+              winner == null
+                  ? 'Current trick'
+                  : winner == v.localSeat
+                  ? 'You won the trick'
+                  : '${v.seats[winner].name} won the trick',
+              style: const TextStyle(fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 8),
             if (actions.isEmpty)
               const Text('No cards played yet.')
             else
               Wrap(
-                spacing: 10,
-                runSpacing: 8,
+                spacing: 14,
+                runSpacing: 10,
+                crossAxisAlignment: WrapCrossAlignment.end,
                 children: [
-                  for (final action in actions)
-                    Chip(
-                      avatar: action.isPass
-                          ? const Icon(Icons.block, size: 16)
-                          : null,
-                      label: Text(
-                        '${v.seats[action.player].name}: ${_prettyCards(action.cards)}',
+                  for (final (i, action) in actions.indexed)
+                    TweenAnimationBuilder<double>(
+                      key: ValueKey('${v.roundsCompleted}-$i-${action.player}-${action.cards}'),
+                      tween: Tween(begin: 0, end: 1),
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeOutBack,
+                      builder: (context, t, child) => Opacity(
+                        opacity: t.clamp(0, 1),
+                        child: Transform.scale(scale: 0.7 + 0.3 * t, child: child),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (action.isPass)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 6),
+                              child: Text('Pass', style: TextStyle(fontStyle: FontStyle.italic)),
+                            )
+                          else
+                            CardFan(action.cards.split(' ')),
+                          const SizedBox(height: 4),
+                          Text(
+                            v.seats[action.player].name,
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                          ),
+                        ],
                       ),
                     ),
                 ],
@@ -1655,7 +1756,7 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
       return Card(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: v.localSeat == 0
+          child: v.localSeat == v.hostSeat
               ? ElevatedButton(
                   onPressed: () => widget.onCommand({'command': 'next_round'}),
                   child: Text(
@@ -1701,20 +1802,19 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
                 runSpacing: 7,
                 children: [
                   for (final token in _handTokens())
-                    FilterChip(
-                      label: Text(_prettyCards(token)),
+                    Semantics(
+                      button: true,
                       selected: tradeSelection.contains(token),
-                      onSelected: (selected) {
-                        setState(() {
-                          if (selected) {
-                            if (tradeSelection.length < v.tradeCardsRequired) {
-                              tradeSelection.add(token);
-                            }
-                          } else {
-                            tradeSelection.remove(token);
+                      child: GestureDetector(
+                        key: Key('trade_card-$token'),
+                        onTap: () => setState(() {
+                          if (!tradeSelection.remove(token) &&
+                              tradeSelection.length < v.tradeCardsRequired) {
+                            tradeSelection.add(token);
                           }
-                        });
-                      },
+                        }),
+                        child: CardFace(token, raised: tradeSelection.contains(token)),
+                      ),
                     ),
                 ],
               ),
@@ -1773,9 +1873,20 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
               children: [
                 for (final play in v.legalPlays)
                   ElevatedButton(
+                    key: Key('play-$play'),
+                    style: ElevatedButton.styleFrom(
+                      padding: const EdgeInsets.all(8),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
                     onPressed: () =>
                         widget.onCommand({'command': 'play', 'cards': play}),
-                    child: Text(_prettyCards(play)),
+                    child: Semantics(
+                      label: 'Play ${_prettyCards(play)}',
+                      excludeSemantics: true,
+                      child: CardFan(play.split(' '), width: 44),
+                    ),
                   ),
                 if (v.canPass)
                   OutlinedButton(
@@ -1807,15 +1918,7 @@ class _OnlineGameBodyState extends State<OnlineGameBody> {
               runSpacing: 7,
               children: [
                 for (final token in _handTokens())
-                  Chip(
-                    label: Text(
-                      _prettyCards(token),
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
+                  CardFace(token),
               ],
             ),
           ],

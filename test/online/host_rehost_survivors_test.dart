@@ -29,6 +29,7 @@ ScumNetworkHost startHost(
   List<HumanPlayer> humans,
 ) {
   final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
     humans: humans,
     transport: transport,
     random: Random(7),
@@ -218,6 +219,7 @@ void main() {
     expect(electedSuccessor(hostPk, [bertPk, anaPk]), anaPk);
 
     final adopted = ScumNetworkHost.adopted(
+        catTurnDelay: Duration.zero,
       snapshot: snap,
       successorPeerId: anaPk,
       adoptedSeats: seats,
@@ -323,6 +325,7 @@ void main() {
     final seats = lastSeatsSeenBy(transport, anaPk);
 
     final adopted = ScumNetworkHost.adopted(
+        catTurnDelay: Duration.zero,
       snapshot: snap,
       successorPeerId: anaPk,
       adoptedSeats: seats,

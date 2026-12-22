@@ -77,6 +77,7 @@ void main() {
       'rounds to the end of the match', () async {
     final send = CapturedSend();
     final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
       humans: const [HumanPlayer('host-peer', 'Host')],
       sendToPeer: send.call,
       random: Random(11),
@@ -103,6 +104,7 @@ void main() {
       () async {
     final send = CapturedSend();
     final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
       humans: const [
         HumanPlayer('host-peer', 'Host'),
         HumanPlayer('guest-peer', 'Guest'),
@@ -156,6 +158,7 @@ void main() {
       () async {
     final send = CapturedSend();
     final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
       humans: const [
         HumanPlayer('host-peer', 'Host'),
         HumanPlayer('guest-peer', 'Guest'),
@@ -234,6 +237,7 @@ void main() {
       () async {
     final send = CapturedSend();
     final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
       humans: const [
         HumanPlayer('host-peer', 'Host'),
         HumanPlayer('guest-peer', 'Guest'),
@@ -281,6 +285,7 @@ void main() {
       () async {
     final send = CapturedSend();
     final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
       humans: const [
         HumanPlayer('host-peer', 'Host'),
         HumanPlayer('guest-peer', 'Guest'),

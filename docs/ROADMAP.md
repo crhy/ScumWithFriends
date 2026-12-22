@@ -21,7 +21,9 @@
   auto-added as friends.
 - [x] Plain-words "their network blocks peer-to-peer" message with a cat in that seat.
 - [x] Basic online table/action UI.
-- [ ] Run Flutter analyzer/tests on development machine.
+- [x] Run Flutter analyzer/tests on development machine.
+- [x] Real card faces, and every play shown on its own on every device.
+- [x] Cat levels, including Ruthless, in online games.
 - [ ] Android two-device LAN test.
 - [ ] Android two-network direct-P2P test (Wi-Fi vs cellular), including the no-direct-connection cat-in-seat path.
 - [ ] Friends invites delivered while the app is closed: wake/inbox design.

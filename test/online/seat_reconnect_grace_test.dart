@@ -77,6 +77,7 @@ ScumNetworkHost _host({
   required CapturedSend send,
   Duration? graceWindow,
 }) => ScumNetworkHost(
+        catTurnDelay: Duration.zero,
   humans: const [
     HumanPlayer('host-peer', 'Host'),
     HumanPlayer('guest-peer', 'Guest'),

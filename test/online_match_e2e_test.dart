@@ -134,6 +134,7 @@ void main() {
 
     final transport = InMemoryScumTransport();
     final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
       humans: humans,
       transport: transport,
       random: Random(matchSeed),
@@ -371,6 +372,7 @@ void main() {
     // The same moves replay on a fresh local match with the same seed and
     // reproduce the final scores exactly.
     final replay = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
       humans: humans,
       transport: InMemoryScumTransport(),
       random: Random(matchSeed),

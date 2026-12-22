@@ -155,10 +155,16 @@ The host never trusts the client's `cards` value. It reconstructs cards and call
     "legalPlays": ["7S", "7S 7H"],
     "canPass": true,
     "trickActions": [...],
+    "lastTrickActions": [...],
+    "hostSeat": 0,
     "winningSeats": []
   }
 }
 ```
+
+`lastTrickActions` is the trick that just ended, shown until the next lead; `hostSeat` is the seat that deals the next
+round (not 0 after a host takeover). Both are optional: a guest treats them as empty and 0 when an older host omits them.
+The host sends one state per play and waits 0.9 s before each cat's turn, 1.8 s after a won trick.
 
 Important: a guest never receives the canonical `ScumMatch` JSON - except
 the single ELECTED successor below, and only for host-migration warmth.

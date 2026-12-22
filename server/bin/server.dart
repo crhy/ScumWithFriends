@@ -35,6 +35,20 @@ String _cleanRoomCode(Object? value) => (value?.toString() ?? '')
 Map<String, dynamic> _map(Object? value) =>
     Map<String, dynamic>.from(value as Map);
 
+/// The first field of [message] whose type is wrong, or null when it is usable.
+///
+/// Peers are untrusted: every field a handler reads is checked here, before any
+/// cast or room change. A missing or null optional field keeps its default.
+String? invalidField(Map<String, dynamic> message) {
+  if (message['type'] is! String) return 'type';
+  for (final field in const ['name', 'roomCode', 'to']) {
+    final value = message[field];
+    if (value != null && value is! String) return field;
+  }
+  final locked = message['locked'];
+  return locked == null || locked is bool ? null : 'locked';
+}
+
 class Peer {
   final String id;
   final String name;
@@ -145,7 +159,17 @@ class RendezvousService {
           return;
         }
 
-        final type = message['type'];
+        final badField = invalidField(message);
+        if (badField != null) {
+          _sendRawError(
+            socket,
+            'bad_field',
+            'The "$badField" field has the wrong type.',
+          );
+          return;
+        }
+
+        final type = message['type'] as String;
         if (type == 'create') {
           if (peer != null) {
             _error(

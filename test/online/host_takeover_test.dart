@@ -33,6 +33,7 @@ ScumNetworkHost startHost(
   List<HumanPlayer> humans,
 ) {
   final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
     humans: humans,
     transport: transport,
     random: Random(7),
@@ -147,6 +148,7 @@ void main() {
       expect(seats[2].peerId, anaPk);
 
       final adopted = ScumNetworkHost.adopted(
+        catTurnDelay: Duration.zero,
         snapshot: snap,
         successorPeerId: anaPk,
         adoptedSeats: seats,
@@ -210,6 +212,7 @@ void main() {
 
     ScumNetworkHost adopt(Map<String, dynamic> message, {int? atSeq}) =>
         ScumNetworkHost.adopted(
+        catTurnDelay: Duration.zero,
           snapshot: message,
           successorPeerId: anaPk,
           adoptedSeats: seats,
@@ -231,6 +234,7 @@ void main() {
     final seatsWithoutAna = [for (final s in seats) if (s.peerId != anaPk) s];
     expect(
       () => ScumNetworkHost.adopted(
+        catTurnDelay: Duration.zero,
         snapshot: snap,
         successorPeerId: anaPk,
         adoptedSeats: seatsWithoutAna,
@@ -266,6 +270,7 @@ void main() {
     final seats = lastSeatsSeenBy(transport, anaPk);
 
     final adopted = ScumNetworkHost.adopted(
+        catTurnDelay: Duration.zero,
       snapshot: snap,
       successorPeerId: anaPk,
       adoptedSeats: seats,
@@ -305,6 +310,7 @@ void main() {
     final seats = lastSeatsSeenBy(transport, anaPk);
 
     final adopted = ScumNetworkHost.adopted(
+        catTurnDelay: Duration.zero,
       snapshot: snap,
       successorPeerId: anaPk,
       adoptedSeats: seats,

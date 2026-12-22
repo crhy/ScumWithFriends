@@ -6,6 +6,7 @@ import 'package:scum_with_friends/online/scum_network.dart';
 void main() {
   test('one human fills the other three seats with cats', () {
     final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
       humans: const [HumanPlayer('host-peer', 'Host')],
       sendToPeer: (peerId, message) async => true,
       random: Random(1),
@@ -25,6 +26,7 @@ void main() {
 
   test('seat view contains only the local hand', () {
     final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
       humans: const [
         HumanPlayer('host-peer', 'Host'),
         HumanPlayer('guest-peer', 'Guest'),

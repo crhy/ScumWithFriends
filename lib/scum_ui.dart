@@ -4,8 +4,11 @@ import 'dart:math';
 import 'package:scum_with_friends/cards/card.dart';
 import 'package:scum_with_friends/common_ui.dart';
 import 'package:scum_with_friends/scum/scum.dart';
+import 'package:scum_with_friends/bot_level.dart';
 import 'package:scum_with_friends/scum/scum_ai.dart';
+import 'package:scum_with_friends/scum/scum_ruthless.dart';
 import 'package:scum_with_friends/soundeffects.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 const dialogBackgroundColor = Color(0xF5F4F1E9);
@@ -15,9 +18,15 @@ const dialogBackgroundColor = Color(0xF5F4F1E9);
 const scoreDialogBackgroundColor = Color(0xFFF4F1E9);
 const aiDelayMillis = 650;
 
+/// How long a mid-trick bot play of an ace stays on the table so the human can
+/// see it (issue #22); a normal play waits only aiDelayMillis.
+const aceRevealDelayMillis = 1500;
+
 /// How long the finished table stays uncovered so the cats' reactions to the
 /// final standings can be seen before the score dialog appears.
 const roundEndReactionDelay = Duration(milliseconds: 1600);
+
+bool containsAce(List<PlayingCard> cards) => cards.any((c) => c.rank == Rank.ace);
 
 Widget _paddingAll(final double paddingPx, final Widget child) {
   return Padding(padding: EdgeInsets.all(paddingPx), child: child);
@@ -29,6 +38,7 @@ class ScumMatchDisplay extends StatefulWidget {
   final void Function(ScumMatch?) saveMatchFn;
   final void Function() mainMenuFn;
   final bool dialogVisible;
+  final BotLevel botLevel;
   final List<int> catImageIndices;
   final Stream matchUpdateStream;
   final SoundEffectPlayer soundPlayer;
@@ -40,6 +50,7 @@ class ScumMatchDisplay extends StatefulWidget {
     required this.saveMatchFn,
     required this.mainMenuFn,
     required this.dialogVisible,
+    this.botLevel = BotLevel.hard,
     required this.catImageIndices,
     required this.matchUpdateStream,
     required this.soundPlayer,
@@ -56,6 +67,10 @@ class _ScumMatchState extends State<ScumMatchDisplay> {
   // How many seats had already gone out the last time the cats reacted.
   int _finishesReactedTo = 0;
   bool showEndOfRoundDialog = false;
+  // The stuck players' rest-cards thrown down at their seats when the round
+  // ends (issue #23), keyed by player index. Display only — it never plays,
+  // passes or finishes anything.
+  Map<int, List<PlayingCard>> _stuckHandReveal = {};
   Timer? _endOfRoundHold;
   late StreamSubscription matchUpdateSubscription;
   bool processingAi = false;
@@ -114,6 +129,7 @@ class _ScumMatchState extends State<ScumMatchDisplay> {
     _finishesReactedTo = 0;
     _endOfRoundHold?.cancel();
     showEndOfRoundDialog = false;
+    _stuckHandReveal = {};
     _prepareRoundIfNeeded();
     widget.saveMatchFn(match);
     _scheduleAiIfNeeded();
@@ -215,13 +231,32 @@ class _ScumMatchState extends State<ScumMatchDisplay> {
           continue;
         }
       }
+      List<PlayingCard>? ruthlessCards;
+      if (playerIndex != 0 && widget.botLevel == BotLevel.ruthless) {
+        final turnRound = round;
+        final turnCards = round.players[playerIndex].hand.length;
+        try {
+          ruthlessCards = await compute(computeRuthlessPlay, ScumSearchRequest.fromRound(round, playerIndex));
+        } catch (e) {
+          print("ScumUI: ruthless search failed ($e); playing the standard way");
+        }
+        // The watchdog or a new match may have moved the game on meanwhile.
+        if (!mounted ||
+            !processingAi ||
+            !identical(turnRound, round) ||
+            round.currentPlayerIndex() != playerIndex ||
+            round.players[playerIndex].hand.length != turnCards) {
+          continue;
+        }
+      }
+      List<PlayingCard> played = const [];
       setState(() {
         try {
           if (playerIndex == 0) {
             round.pass();
           } else {
             final req = ScumPlayRequest.fromRound(round, playerIndex);
-            var cards = chooseScumPlay(req, Random());
+            var cards = ruthlessCards ?? chooseScumPlayAtLevel(req, Random(), widget.botLevel);
             if (cards.isNotEmpty &&
                 !isValidPlay(round.players[playerIndex].hand, cards,
                     round.currentTrick)) {
@@ -234,7 +269,8 @@ class _ScumMatchState extends State<ScumMatchDisplay> {
             if (cards.isEmpty) {
               round.pass();
             } else {
-              round.playCards(List.of(cards));
+              played = List.of(cards);
+              round.playCards(played);
             }
           }
         } catch (e) {
@@ -254,7 +290,7 @@ class _ScumMatchState extends State<ScumMatchDisplay> {
       widget.saveMatchFn(match);
       // Progress happened: push the stall deadline out again.
       _armStallWatchdog();
-      await Future.delayed(const Duration(milliseconds: aiDelayMillis));
+      await Future.delayed(Duration(milliseconds: containsAce(played) ? aceRevealDelayMillis : aiDelayMillis));
     }
     if (mounted) {
       setState(() {
@@ -371,12 +407,33 @@ class _ScumMatchState extends State<ScumMatchDisplay> {
   void _holdRoundEndForReactions() {
     _endOfRoundHold?.cancel();
     showEndOfRoundDialog = false;
+    // Throw the rest-hands down on the same hold, so the human can see how
+    // each player got stuck before the summary covers the table (issue #23).
+    revealStuckHands();
     _endOfRoundHold = Timer(roundEndReactionDelay, () {
       if (!mounted) return;
       setState(() {
         showEndOfRoundDialog = true;
         playerMoods.clear();
       });
+    });
+  }
+
+  /// Throws down every hand still in play when the round ends, at its seat,
+  /// reusing the existing end-of-round hold as the pause (like the Ace/
+  /// last-trick hold). Display only (issue #23): the cards are shown, never
+  /// played, and scoring is untouched.
+  void revealStuckHands() {
+    final hands = match.currentRound.remainingHands();
+    final seats = [
+      for (final p in match.currentRound.finishOrder())
+        if (!match.currentRound.players[p].isOut) p
+    ];
+    setState(() {
+      _stuckHandReveal = {
+        for (int i = 0; i < hands.length; i++)
+          seats[i]: _rankSortHand(hands[i]),
+      };
     });
   }
 
@@ -498,6 +555,52 @@ class _ScumMatchState extends State<ScumMatchDisplay> {
     final pileBottom = _trickPlayCenter(layout, 0).dy + _playCardHeight(layout) / 2;
     final handTop = ds.height * 0.69;
     return (pileBottom + handTop) / 2 - 22;
+  }
+
+  /// Seat center for a throw-down rest-hand: the trick pile's center nudged
+  /// toward the middle of the table so the revealed cards do not sit on top
+  /// of the trick that ended the round.
+  Offset _revealCenter(final Layout layout, final int player) {
+    final shift = _playCardHeight(layout) * 0.75;
+    final center = _trickPlayCenter(layout, player);
+    switch (player) {
+      case 2:
+        return center + Offset(0, shift);
+      case 0:
+        return center + Offset(0, -shift);
+      case 1:
+        return center + Offset(shift, 0);
+      default:
+        return center + Offset(-shift, 0);
+    }
+  }
+
+  /// The stuck players' rest-cards, thrown down best-to-worst (aces on the
+  /// left, per issue #1) at their seats for the round-end hold (issue #23).
+  Widget _revealedStuckHands(final Layout layout) {
+    if (_stuckHandReveal.isEmpty) return const SizedBox.shrink();
+    final widgets = <Widget>[];
+    final playHeight = _playCardHeight(layout);
+    final playWidth = playHeight * defaultCardAspectRatio;
+    for (final entry in _stuckHandReveal.entries) {
+      final center = _revealCenter(layout, entry.key);
+      final fanStep = playWidth * 0.28;
+      final totalWidth = playWidth + (entry.value.length - 1) * fanStep;
+      final startX = center.dx - totalWidth / 2;
+      for (int i = 0; i < entry.value.length; i++) {
+        widgets.add(PositionedCard(
+          key: ValueKey("scum-reveal-${entry.key}-$i-${entry.value[i]}"),
+          rect: Rect.fromLTWH(
+              startX + i * fanStep,
+              center.dy - playHeight / 2,
+              playWidth,
+              playHeight),
+          card: entry.value[i],
+          animateIn: true,
+        ));
+      }
+    }
+    return Stack(children: widgets);
   }
 
   Widget _trickPlays(final Layout layout) {
@@ -626,6 +729,7 @@ class _ScumMatchState extends State<ScumMatchDisplay> {
 
     return Stack(children: <Widget>[
       _trickPlays(layout),
+      _revealedStuckHands(layout),
       // The hand remains above table effects as a final input-safety net.
       _playerCards(layout),
       _statusBadges(layout),
@@ -823,12 +927,13 @@ class EndOfRoundDialog extends StatelessWidget {
                           row("Round points", [
                             for (int p = 0; p < round.numberOfPlayers; p++) roundPoints[p]
                           ]),
-                          // match.scores is only folded forward by finishRound(),
-                          // which runs when Continue is pressed — so the running
-                          // total has to add this round's points itself.
+                          // The round's own points are added only while the
+                          // round has not been folded into match.scores; the
+                          // post-Continue match-over dialog has already folded
+                          // them, so adding them again would double-count.
                           row("Total score", [
                             for (int p = 0; p < round.numberOfPlayers; p++)
-                              match.scores[p] + roundPoints[p]
+                              match.isMatchOver() ? match.scores[p] : match.scores[p] + roundPoints[p]
                           ], bold: true),
                         ],
                       )),

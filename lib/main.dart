@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'bot_level.dart';
 import 'common_ui.dart';
 import 'diagnostics/crash_report.dart';
 import 'online/discover.dart';
@@ -260,6 +261,7 @@ class _LocalScumPageState extends State<LocalScumPage> {
   final SoundEffectPlayer soundPlayer = SoundEffectPlayer();
   final StreamController<ScumMatch> updates = StreamController.broadcast();
   SharedPreferences? preferences;
+  BotLevel botLevel = BotLevel.defaultLevel;
   late List<int> catIndices;
 
   @override
@@ -268,8 +270,17 @@ class _LocalScumPageState extends State<LocalScumPage> {
     catIndices = [0, 1, 2, 3]..shuffle(rng);
     soundPlayer.init();
     SharedPreferences.getInstance().then((prefs) {
-      if (mounted) setState(() => preferences = prefs);
+      if (!mounted) return;
+      setState(() {
+        preferences = prefs;
+        botLevel = BotLevel.fromName(prefs.getString('botLevel'));
+      });
     });
+  }
+
+  void _setBotLevel(BotLevel level) {
+    setState(() => botLevel = level);
+    preferences?.setString('botLevel', level.name);
   }
 
   ScumMatch _createMatch() {
@@ -343,6 +354,7 @@ class _LocalScumPageState extends State<LocalScumPage> {
                     catImageIndex: catIndices[i],
                   ),
                 ScumMatchDisplay(
+                  botLevel: botLevel,
                   initialMatchFn: _initialMatch,
                   createMatchFn: _createMatch,
                   saveMatchFn: _saveMatch,
@@ -356,10 +368,30 @@ class _LocalScumPageState extends State<LocalScumPage> {
                   top: 8,
                   left: 8,
                   child: SafeArea(
-                    child: FloatingActionButton.small(
-                      heroTag: 'local-back',
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Icon(Icons.arrow_back),
+                    child: Row(
+                      children: [
+                        FloatingActionButton.small(
+                          heroTag: 'local-back',
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Icon(Icons.arrow_back),
+                        ),
+                        const SizedBox(width: 8),
+                        Tooltip(
+                          message: 'How well the cats play',
+                          child: Material(
+                            color: const Color(0xD9F4F1E9),
+                            borderRadius: BorderRadius.circular(12),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 10),
+                              child: BotLevelDropdown(
+                                level: botLevel,
+                                onChanged: _setBotLevel,
+                                textStyle: const TextStyle(fontSize: 14, color: Color(0xFF17382C)),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

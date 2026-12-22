@@ -35,6 +35,7 @@ ScumNetworkHost startHost(
   List<HumanPlayer> humans,
 ) {
   final host = ScumNetworkHost(
+        catTurnDelay: Duration.zero,
     humans: humans,
     transport: transport,
     random: Random(7),

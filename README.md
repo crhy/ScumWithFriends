@@ -102,6 +102,30 @@ The live public-relay test (skipped by default):
 SCUM_LIVE_RELAY_TEST=1 flutter test test/p2p_signaling_test.dart --plain-name "live:"
 ```
 
+## Playing
+
+- **Solo**: you against three cats. Pick their level next to the back button.
+- **With friends**: 1-4 people, with cats in the empty seats. The host picks the cats' level before starting.
+- Every play is shown on its own, on every device; nothing is skipped or played instantly.
+
+| Level | How the cats play |
+|---|---|
+| Easy, Medium | Hard, with a random legal play now and then |
+| Hard | Careful play that keeps high cards for when they matter |
+| Ruthless | Counts every card and simulates the rest of the round before each play |
+
+`dart run tool/scum_level_bench.dart` measures the levels against each other.
+
+## Suggested next steps
+
+- **Play a real match on three or more devices on different networks.** The tests cover the rules, pacing and host
+  takeover, but not a live call.
+- Seat the online players around a table, as in the solo game, instead of in a list.
+- Show the cats' moods online, and add quick emoji reactions.
+- Remove the deprecated `server/` once nobody needs it for reference.
+- Move the shared card engine into one package: `lib/scum`, `lib/hearts`, `lib/spades`, `lib/ohhell` and the game screens
+  are copies of the ones in [CardsWithCats](https://github.com/crhy/CardsWithCats) and must be changed in both.
+
 ## Privacy
 
 The architecture has no user database, no call recording, no server-side game state, and no server of ours at all. Public relays store-and-forward events; the app's SDP/ICE and invites are NIP-44 encrypted to the recipient's key, so relays see ciphertext only. The friends list lives only on your device. Full details are in [docs/PRIVACY.md](docs/PRIVACY.md) and [docs/SECURITY.md](docs/SECURITY.md). After GitHub Pages is enabled, the store privacy-policy URL is `https://crhy.github.io/ScumWithFriends/privacy.html`.
